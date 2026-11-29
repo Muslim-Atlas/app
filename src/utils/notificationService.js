@@ -102,6 +102,7 @@ export async function checkAndPromptExactAlarms() {
   if (Platform.OS !== 'android') return true;
 
   try {
+    // eslint-disable-next-line import/namespace
     const canSchedule = await Notifications.canScheduleExactNotificationsAsync();
     if (!canSchedule) {
       Alert.alert(
@@ -201,6 +202,7 @@ export async function scheduleAllPrayerNotifications(coords, prayerSettings, not
   // On Android 12+, verify exact alarm capability (silently — alert already shown at setup)
   if (Platform.OS === 'android') {
     try {
+      // eslint-disable-next-line import/namespace
       const canSchedule = await Notifications.canScheduleExactNotificationsAsync();
       if (!canSchedule) {
         console.warn('[NotificationService] Exact alarm permission not granted — notifications may be delayed.');
