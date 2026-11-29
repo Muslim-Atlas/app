@@ -622,6 +622,8 @@ const MosqueDetailSheet = React.forwardRef(
   },
 );
 
+MosqueDetailSheet.displayName = 'MosqueDetailSheet';
+
 export default MosqueDetailSheet;
 
 // ─── Styles ──────────────────────────────────────────────────────────
@@ -914,10 +916,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 12,
   },
-  hoursToggleText: {
-    fontSize: 12.5,
-    fontFamily: 'Syne-Bold',
-  },
   scheduleContainer: {
     marginTop: 10,
     paddingTop: 8,
@@ -970,20 +968,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-  transitName: {
-    fontSize: 13.5,
-    fontFamily: 'Syne-Bold',
-    flex: 1,
-  },
   transitDistBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-  },
-  transitDist: {
-    fontSize: 12,
-    fontFamily: 'Syne-Bold',
-    fontVariant: ['tabular-nums'],
   },
 
   // Status badge

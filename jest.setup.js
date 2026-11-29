@@ -1,4 +1,3 @@
-/* eslint-env jest */
 jest.setTimeout(15000);
 
 // In @testing-library/react-native v12.4+, extend-expect is built-in
