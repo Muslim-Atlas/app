@@ -1,0 +1,218 @@
+name: EAS PR Preview
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_preview_apk:
+        description: 'Trigger a manual EAS Preview Android APK build (consumes 1 of 15 free monthly Android builds)'
+        required: true
+        type: boolean
+        default: false
+      profile:
+        description: 'EAS build profile to use'
+        required: false
+        type: choice
+        default: 'development'
+        options:
+          - development
+          - preview
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Publish EAS Update PR Preview
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Check EXPO_TOKEN & Native Surface Changes
+        id: preflight
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          CHANGED_NATIVE=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- app.config.js app.json eas.json android/ ios/ patches/ postinstall.js || true)
+          if [ -n "$CHANGED_NATIVE" ]; then
+            echo "native_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Dependencies
+        if: steps.preflight.outputs.has_token == 'true'
+        run: npm ci --legacy-peer-deps
+
+      - name: Setup EAS CLI
+        if: steps.preflight.outputs.has_token == 'true'
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Publish OTA Update for PR (0 Cloud Builds Used)
+        id: eas_update
+        if: steps.preflight.outputs.has_token == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+          EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+          EXPO_PUBLIC_FIREBASE_APP_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_APP_ID }}
+          EXPO_PUBLIC_GOOGLE_PLACES_API_KEY: ${{ secrets.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY }}
+          EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN }}
+        run: |
+          BRANCH_NAME="pr-${PR_NUMBER}"
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          RAW_JSON=$(npx eas-cli update \
+            --branch "$BRANCH_NAME" \
+            --message "PR #${PR_NUMBER} (${SHORT_SHA})" \
+            --non-interactive \
+            --json)
+
+          GROUP_ID=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const first = Array.isArray(d) ? d[0] : d; console.log(first?.group || '');")
+          RUNTIME_VERSION=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const first = Array.isArray(d) ? d[0] : d; console.log(first?.runtimeVersion || '');")
+
+          echo "branch=${BRANCH_NAME}" >> "$GITHUB_OUTPUT"
+          echo "group_id=${GROUP_ID}" >> "$GITHUB_OUTPUT"
+          echo "runtime_version=${RUNTIME_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Post or Update PR Preview Comment
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          HAS_TOKEN: ${{ steps.preflight.outputs.has_token }}
+          NATIVE_CHANGED: ${{ steps.preflight.outputs.native_changed }}
+          UPDATE_BRANCH: ${{ steps.eas_update.outputs.branch }}
+          GROUP_ID: ${{ steps.eas_update.outputs.group_id }}
+          RUNTIME_VERSION: ${{ steps.eas_update.outputs.runtime_version }}
+          PROJECT_ID: '20433b8b-bf61-4ff8-8c7d-e63727a570b5'
+        with:
+          script: |
+            const marker = '<!-- muslim-atlas-eas-preview -->';
+            const hasToken = process.env.HAS_TOKEN === 'true';
+            const nativeChanged = process.env.NATIVE_CHANGED === 'true';
+            const branch = process.env.UPDATE_BRANCH;
+            const groupId = process.env.GROUP_ID;
+            const runtimeVersion = process.env.RUNTIME_VERSION;
+            const projectId = process.env.PROJECT_ID;
+
+            let body;
+            if (!hasToken) {
+              body = [
+                marker,
+                '### 📱 EAS Mobile PR Preview — Setup Pending',
+                '',
+                'Add an encrypted **`EXPO_TOKEN`** secret in GitHub Actions settings to enable automatic OTA QR-code previews on every PR (**0 cloud APK builds used** on JS/UI PRs).',
+                '',
+                'See `docs/EAS_PR_PREVIEWS.md` for the 2-minute setup.',
+              ].join('\n');
+            } else {
+              const qrUrl = `https://qr.expo.dev/eas-update?slug=muslim-atlas&projectId=${projectId}&groupId=${groupId}`;
+              const updateUrl = `https://expo.dev/projects/${projectId}/updates/${groupId}`;
+              const nativeNote = nativeChanged
+                ? '⚠️ **Native config/files changed in this PR.** If your installed Dev Client fingerprint does not match `' + runtimeVersion + '`, run **Actions → EAS PR Preview → Run workflow** (or local `npx expo run:android`) to build an updated Dev Client APK.'
+                : '✅ **JS/UI-only change — 0 EAS cloud builds used.** Loads directly in your existing Muslim Atlas Dev Client.';
+
+              body = [
+                marker,
+                '### 📱 EAS Mobile PR Preview',
+                '',
+                `| Field | Value |`,
+                `| :--- | :--- |`,
+                `| **EAS Branch** | \`${branch}\` |`,
+                `| **Runtime Fingerprint** | \`${runtimeVersion}\` |`,
+                `| **Update Dashboard** | [View on Expo](${updateUrl}) |`,
+                '',
+                nativeNote,
+                '',
+                `<img src="${qrUrl}" alt="Scan with Muslim Atlas Dev Client" width="220" />`,
+                '',
+                '_Open your installed **Muslim Atlas Dev Client** and scan the QR code (or select branch `' + branch + '` under Extensions)._',
+              ].join('\n');
+            }
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+  manual-apk-build:
+    name: Manual EAS Preview APK Build
+    if: github.event_name == 'workflow_dispatch' && inputs.build_preview_apk == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup EAS CLI
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Trigger Manual Android APK Build
+        env:
+          BUILD_PROFILE: ${{ inputs.profile }}
+        run: npx eas-cli build --platform android --profile "$BUILD_PROFILE" --non-interactive --no-wait
