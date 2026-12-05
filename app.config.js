@@ -4,7 +4,14 @@ export default {
   expo: {
     name: 'Muslim Atlas',
     slug: 'muslim-atlas',
+    scheme: 'muslim-atlas',
     version: '1.1.0',
+    runtimeVersion: {
+      policy: 'fingerprint',
+    },
+    updates: {
+      url: 'https://u.expo.dev/20433b8b-bf61-4ff8-8c7d-e63727a570b5',
+    },
     extra: {
       eas: {
         projectId: '20433b8b-bf61-4ff8-8c7d-e63727a570b5',
