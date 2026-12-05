@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Android-green?style=flat-square&logo=android" />
-  <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" />
+  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" />
   <img src="https://img.shields.io/badge/built%20with-Expo%20%2F%20React%20Native-blueviolet?style=flat-square&logo=expo" />
   <img src="https://img.shields.io/badge/license-Private-lightgrey?style=flat-square" />
 </p>
@@ -104,47 +104,111 @@ Future ambitions include:
 
 ---
 
-## Installation
+## Development Setup
 
-### Prerequisites
+> [!IMPORTANT]
+> **Expo Go is NOT supported.** Muslim Atlas uses native modules (`@rnmapbox/maps`, `@youssefhenna/expo-mapbox-navigation`, `react-native-android-widget`) that require an **Expo Development Build (Dev Client)** via `npx expo run:android` or a prebuilt EAS Dev Client APK.
 
-- Node.js 18+
-- Android Studio with Android SDK (API 24+)
-- Java 17
-- Expo CLI (`npm install -g expo-cli`)
+### 1. Prerequisites
 
-### Environment Variables
+| Tool | Required Version | Notes |
+| :--- | :--- | :--- |
+| **Node.js** | 22 LTS | Matches CI (`node-version: 22`) |
+| **Java (JDK)** | JDK 17 LTS *(or JDK 21)* | Required by Android Gradle Plugin; set `JAVA_HOME` |
+| **Android Studio** | Latest stable | Needed for Android SDK, AVD emulator, and local native builds |
+| **Git & GitHub CLI** | Latest | `gh auth login` handles Git auth & PR creation |
 
-Create a `.env` file in the project root with the following keys:
+### 2. Android Studio, SDK & Environment Variables
 
-```env
-EXPO_PUBLIC_FIREBASE_API_KEY=
-EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=
-EXPO_PUBLIC_FIREBASE_PROJECT_ID=
-EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
-EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
-EXPO_PUBLIC_FIREBASE_APP_ID=
-EXPO_PUBLIC_GOOGLE_PLACES_API_KEY=
-RNMAPBOX_MAPS_DOWNLOAD_TOKEN=
-EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN=
+1. Install [Android Studio](https://developer.android.com/studio).
+2. Open **Settings → Languages & Frameworks → Android SDK**:
+   - **SDK Platforms:** Install **Android 15.0 (API 35)** (and keep API 24+ minSdk compatibility).
+   - **SDK Tools:** Install **Android SDK Build-Tools**, **Android SDK Command-line Tools (latest)**, **Android Emulator**, and **Android SDK Platform-Tools** (`adb`).
+3. Configure `ANDROID_HOME`, `JAVA_HOME`, and `PATH`:
+
+**Windows (PowerShell — System Environment Variables):**
+```powershell
+# Default Android Studio SDK path on Windows:
+# ANDROID_HOME = %LOCALAPPDATA%\Android\Sdk
+# Add to PATH:
+#   %ANDROID_HOME%\platform-tools
+#   %ANDROID_HOME%\emulator
+#   %ANDROID_HOME%\cmdline-tools\latest\bin
+
+# Verify setup in a fresh terminal:
+node -v        # v22.x
+java -version  # 17.x or 21.x
+adb --version  # Android Debug Bridge
 ```
 
-### Running in Development
+**macOS / Linux (`~/.zshrc` or `~/.bashrc`):**
+```bash
+export ANDROID_HOME="$HOME/Library/Android/sdk" # Linux: "$HOME/Android/Sdk"
+export PATH="$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin"
+```
+
+### 3. Emulator (AVD) or Physical Android Device
+
+#### Option A: Android Emulator (Recommended for testing & E2E)
+1. In Android Studio open **Device Manager → Create Virtual Device** (e.g. Pixel 8).
+2. Select a system image **with Google Play Services** (Play Store icon) on API 35 — required for Fused Location (`expo-location`) and Google Sign-In.
+3. Launch the emulator and set a **Mock GPS Location** via **Extended Controls (`...`) → Location** (e.g. London `51.5074, -0.1278`) so prayer times and nearby mosque search resolve cleanly.
+
+#### Option B: Physical Android Device (USB Debugging)
+1. Enable **Developer Options** (tap *Build Number* 7 times in Android Settings → About Phone) and enable **USB Debugging**.
+2. Connect via USB and accept the RSA prompt on your phone.
+3. Confirm the device is visible:
+   ```bash
+   adb devices
+   ```
+
+### 4. Environment Variables
+
+Copy the template file and fill in your credentials (request team keys from the Lead Engineer):
 
 ```bash
-npm install
+cp .env.example .env
+```
+
+> **Note:** `RNMAPBOX_MAPS_DOWNLOAD_TOKEN` must be a Mapbox secret token (`sk.*`) with `Downloads:Read` scope — Gradle requires it during native builds to download Mapbox SDK binaries.
+
+### 5. Install & Run in Development
+
+```bash
+npm ci --legacy-peer-deps
+
+# First run (or whenever native dependencies / app.config.js plugins change):
+# Compiles and installs the Expo Dev Client onto your running emulator or USB device
 npx expo run:android
+
+# Subsequent JS/UI development (when the Dev Client is already installed):
+npx expo start --dev-client
 ```
 
-### Building a Release APK
+> **Tip:** Once the Dev Client APK is installed on your phone or emulator, you do **not** need to re-run Gradle for JS/UI changes — just run `npx expo start --dev-client` for instant Fast Refresh.
+
+### 6. Linting, Unit Tests & E2E
 
 ```bash
+npm run lint           # ESLint flat config (must exit 0)
+npm test               # Jest unit & component test suite
+npm run test:coverage  # Jest with coverage report
+npm run test:e2e       # Maestro E2E flows (.maestro/) — requires running emulator/device
+```
+
+### 7. Building a Release APK
+
+```bash
+# Windows PowerShell helper script:
+npm run build:apk
+
+# Or manually via Expo prebuild + Gradle:
 npx expo prebuild --platform android --no-install
 cd android
 ./gradlew assembleRelease
 ```
 
-The signed APK will be output to:
+The signed APK is output to:
 ```
 android/app/build/outputs/apk/release/app-release.apk
 ```
@@ -153,7 +217,7 @@ android/app/build/outputs/apk/release/app-release.apk
 
 ## Download
 
-Pre-built release APKs are available on the [Releases](https://github.com/YusufQuresh1/Muslim-Atlas/releases) page.
+Pre-built release APKs are available on the [Releases](https://github.com/Muslim-Atlas/app/releases) page.
 
 > Google Play Store listing coming soon.
 
