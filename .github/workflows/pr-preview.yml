@@ -106,9 +106,11 @@ jobs:
           GROUP_ID=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const first = Array.isArray(d) ? d[0] : d; console.log(first?.group || '');")
           RUNTIME_VERSION=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const first = Array.isArray(d) ? d[0] : d; console.log(first?.runtimeVersion || '');")
 
-          echo "branch=${BRANCH_NAME}" >> "$GITHUB_OUTPUT"
-          echo "group_id=${GROUP_ID}" >> "$GITHUB_OUTPUT"
-          echo "runtime_version=${RUNTIME_VERSION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "branch=${BRANCH_NAME}"
+            echo "group_id=${GROUP_ID}"
+            echo "runtime_version=${RUNTIME_VERSION}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Post or Update PR Preview Comment
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
