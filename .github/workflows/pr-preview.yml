@@ -62,7 +62,7 @@ jobs:
             echo "has_token=false" >> "$GITHUB_OUTPUT"
           fi
 
-          CHANGED_NATIVE=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- app.config.js app.json eas.json android/ ios/ patches/ postinstall.js || true)
+          CHANGED_NATIVE=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}" -- app.config.js app.json eas.json android/ ios/ patches/ postinstall.js || true)
           if [ -n "$CHANGED_NATIVE" ]; then
             echo "native_changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -166,10 +166,11 @@ jobs:
               ].join('\n');
             }
 
-            const { data: comments } = await github.rest.issues.listComments({
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
+              per_page: 100,
             });
             const existing = comments.find((c) => c.body && c.body.includes(marker));
 
@@ -207,6 +208,9 @@ jobs:
         with:
           node-version: 22
           cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci --legacy-peer-deps
 
       - name: Setup EAS CLI
         uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # v8
