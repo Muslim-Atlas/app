@@ -97,7 +97,7 @@ jobs:
         run: |
           BRANCH_NAME="pr-${PR_NUMBER}"
           SHORT_SHA="${COMMIT_SHA:0:7}"
-          RAW_JSON=$(npx eas-cli update \
+          RAW_JSON=$(eas update \
             --branch "$BRANCH_NAME" \
             --message "PR #${PR_NUMBER} (${SHORT_SHA})" \
             --non-interactive \
@@ -221,4 +221,4 @@ jobs:
       - name: Trigger Manual Android APK Build
         env:
           BUILD_PROFILE: ${{ inputs.profile }}
-        run: npx eas-cli build --platform android --profile "$BUILD_PROFILE" --non-interactive --no-wait
+        run: eas build --platform android --profile "$BUILD_PROFILE" --non-interactive --no-wait
