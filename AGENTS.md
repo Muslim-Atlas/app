@@ -63,3 +63,19 @@ To ensure velocity and code quality, all pull requests must pass the **Dual Appr
    - Once Gate 1 passes, the PR is placed into code review for Yusuf Qureshi.
    - Final review and merge authorization rests exclusively with the human lead.
 <!-- END:engineering-workflow -->
+
+<!-- BEGIN:mandatory-skill-routing -->
+# Mandatory Skill Routing (Auto-Activation)
+
+Repository skills live in `.agents/skills/` and load via progressive disclosure. Whenever a task matches any row below, you **MUST** read the matching `SKILL.md` **before** writing code, proposing architecture, or completing verification (skip only for trivial 1-line factual Q&A):
+
+| Task / Context | Required Skill(s) to Read First |
+| :--- | :--- |
+| Any non-trivial code edit, feature, or refactor | `karpathy-guidelines` |
+| Mobile UI / Expo screens, controls, Liquid Glass (`expo-glass-effect` + `BlurView` fallback) | `expo-native-ui`, `impeccable` |
+| Expo Dev Client, native builds, Android/iOS emulator or device runs | `expo-dev-client` |
+| Auth, API calls, permissions, CI workflows, secrets, or security reviews | `security-audit` |
+| Creating any Pull Request | `automated-pr-creator` |
+
+**Enforcement:** State briefly which skill(s) you loaded when starting work, and follow their checklists without skipping steps.
+<!-- END:mandatory-skill-routing -->

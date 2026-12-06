@@ -69,3 +69,6 @@ reactlogs.txt
 tmp_*.js
 scripts/*.html
 
+
+# Impeccable OS-specific binary (downloaded on first run by launcher)
+.agents/skills/impeccable/scripts/bin/
