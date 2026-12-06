@@ -26,7 +26,7 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-    uses: YQ-Web-Studio/.github/.github/workflows/pr-review.yml@7c6ea95e86c99e722d4d999d78410073700c495f # main
+    uses: YQ-Web-Studio/.github/.github/workflows/pr-review.yml@5c8ddc73ef8a97f2f104c97567439e0a7721767c # main
     secrets:
       PR_AGENT_GEMINI_API_KEY: ${{ secrets.PR_AGENT_GEMINI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

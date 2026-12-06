@@ -5,6 +5,7 @@ export default {
     name: 'Muslim Atlas',
     slug: 'muslim-atlas',
     scheme: 'muslim-atlas',
+    platforms: ['ios', 'android'],
     version: '1.1.0',
     runtimeVersion: {
       policy: 'fingerprint',
