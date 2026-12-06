@@ -1,6 +1,6 @@
 [config]
-model = "gemini/gemini-2.0-flash"
-fallback_models = []
+model = "gemini/gemini-flash-lite-latest"
+fallback_models = ["gemini/gemini-flash-latest"]
 git_provider = "github"
 
 [pr_reviewer]
