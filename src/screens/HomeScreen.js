@@ -17,7 +17,7 @@ import {
 import { registerBackgroundNotificationTask } from '../utils/backgroundNotificationTask';
 
 export default function HomeScreen({ navigation }) {
-  const { userLocation, searchLocationName, isRefreshing, forceRefreshData } = React.useContext(MosqueContext);
+  const { userLocation, userLocationName, isRefreshing, forceRefreshData } = React.useContext(MosqueContext);
   const { theme } = useTheme();
   const { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, notificationSettings } = usePrayerSettings();
   const [location, setLocation] = useState(null);
@@ -264,9 +264,9 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.prayerCardHeader}>
           <View style={styles.prayerCardMeta}>
             <Text style={styles.prayerCardTitle}>Prayer Times</Text>
-            {searchLocationName ? (
+            {userLocationName ? (
               <Text style={styles.prayerCardLocation}>
-                <Ionicons name="location-sharp" size={13} color="#fff" /> {searchLocationName}
+                <Ionicons name="location-sharp" size={13} color="#fff" /> {userLocationName}
               </Text>
             ) : null}
             {prayerDate && (

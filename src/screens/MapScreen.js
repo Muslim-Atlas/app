@@ -228,13 +228,12 @@ export default function MapScreen({ route, navigation }) {
       return;
     }
 
-    setSearchLocationName(text);
-    
     if (isMosque) {
       const mosque = await fetchSingleMosque(placeId);
       if (mosque) {
         const newOrigin = { coords: { latitude: mosque.location.latitude, longitude: mosque.location.longitude } };
         setSearchOrigin(newOrigin);
+        setSearchLocationName(text);
         setFollowUser(false);
         
         setTimeout(() => {
@@ -248,6 +247,7 @@ export default function MapScreen({ route, navigation }) {
       if (loc) {
         const newOrigin = { coords: { latitude: loc.latitude, longitude: loc.longitude } };
         setSearchOrigin(newOrigin);
+        setSearchLocationName(text);
         setFollowUser(false);
         setShowSearchButton(false);
         
