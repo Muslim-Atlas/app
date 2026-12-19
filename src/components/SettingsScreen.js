@@ -22,6 +22,7 @@ import ChangelogModal from './ChangelogModal';
 import UpdateAvailableModal from './UpdateAvailableModal';
 import { checkForAppUpdate, CURRENT_APP_VERSION } from '../utils/updateChecker';
 import { requestNotificationPermissions } from '../utils/notificationService';
+import { formatDuration } from '../utils/formatDuration';
 
 const SUPPORT_URL = 'https://buymeacoffee.com/muslimatlas';
 
@@ -616,7 +617,7 @@ export default function SettingsScreen() {
                               activeOpacity={0.65}
                             >
                               <Text style={[styles.minuteSelectorText, { color: theme.text }]}>
-                                {preReminder.minutes || 15} min
+                                {formatDuration(preReminder.minutes || 15)}
                               </Text>
                               <Ionicons
                                 name="chevron-down"
@@ -786,7 +787,7 @@ export default function SettingsScreen() {
                             isSelected && { color: theme.primary, fontWeight: '600' },
                           ]}
                         >
-                          {mins === 60 ? '60 minutes (1 hour) before' : `${mins} minutes before`}
+                          {`${formatDuration(mins)} before`}
                         </Text>
                         {isSelected ? (
                           <Ionicons name="checkmark" size={18} color={theme.primary} />

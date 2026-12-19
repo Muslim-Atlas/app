@@ -9,6 +9,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { MosqueContext } from '../context/MosqueContext';
+import { formatDuration } from '../utils/formatDuration';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 
@@ -20,13 +21,6 @@ function haversineM(lat1, lon1, lat2, lon2) {
 }
 
 function walkMins(meters) { return Math.max(1, Math.round(meters / 80)); }
-
-function formatTimeDiff(totalMins) {
-  if (totalMins < 60) return `${totalMins} min`;
-  const h = Math.floor(totalMins / 60);
-  const m = totalMins % 60;
-  return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
-}
 
 const MODES = [
   { key: 'driving-traffic', label: 'Drive',   iconName: 'car-outline' },
@@ -228,7 +222,7 @@ export default function RoutePreviewOverlay({
     const arrivalMs = Date.now() + activeMinutes * 60000;
     const targetMs = nextPrayer.timeObj.getTime();
     const diffMins = Math.round(Math.abs(arrivalMs - targetMs) / 60000);
-    const diffLabel = formatTimeDiff(diffMins);
+    const diffLabel = formatDuration(diffMins);
     return arrivalMs <= targetMs
       ? { status: 'SAFE', message: `Arrives ${diffLabel} before ${nextPrayer.name}` }
       : { status: 'LATE', message: `Arrives ${diffLabel} after ${nextPrayer.name}` };
@@ -288,10 +282,10 @@ export default function RoutePreviewOverlay({
             const displayTime = (() => {
               if (isActive) {
                 if (loading) return null; // spinner shown instead
-                if (hasParking && totalMinutes != null) return `${totalMinutes} min`;
+                if (hasParking && totalMinutes != null) return formatDuration(totalMinutes, { compact: true, maxUnits: 2 });
                 if (durationText) return durationText;
               }
-              return mins ? `~${mins} min` : '—';
+              return mins ? `~${formatDuration(mins, { compact: true, maxUnits: 2 })}` : '—';
             })();
             return (
               <TouchableOpacity
@@ -386,7 +380,7 @@ export default function RoutePreviewOverlay({
                         activeOpacity={0.75}
                       >
                         <Text style={styles.parkingCardName} numberOfLines={2}>{lot.name}</Text>
-                        <Text style={styles.parkingCardWalk}><Ionicons name="walk-outline" size={14} color="#FF9800" /> {lot.walkMinsToMosque ?? walkMins(lot.distToMosque)} min walk</Text>
+                        <Text style={styles.parkingCardWalk}><Ionicons name="walk-outline" size={14} color="#FF9800" /> {formatDuration(lot.walkMinsToMosque ?? walkMins(lot.distToMosque), { compact: true, maxUnits: 2 })} walk</Text>
                         <Text style={[styles.parkingCardIcon, isSelected && styles.parkingCardIconSelected]}>
                           {isSelected ? '✓' : '+'}
                         </Text>
@@ -402,7 +396,7 @@ export default function RoutePreviewOverlay({
         )}
         {hasParking && (
           <Text style={styles.parkingJourneySub}>
-            <Ionicons name="car-outline" size={16} color={theme.text} /> {driveMinutes ?? '?'} min to car park + <Ionicons name="walk-outline" size={16} color={theme.text} /> {walkMinsExtra} min walk to mosque
+            <Ionicons name="car-outline" size={16} color={theme.text} /> {driveMinutes != null ? formatDuration(driveMinutes) : '?'} to car park + <Ionicons name="walk-outline" size={16} color={theme.text} /> {formatDuration(walkMinsExtra)} walk to mosque
           </Text>
         )}
 
@@ -426,8 +420,8 @@ export default function RoutePreviewOverlay({
               <Ionicons name={selectedMode === 'transit' ? 'subway-outline' : selectedMode === 'walking' ? 'walk-outline' : 'car-outline'} size={14} color={theme.subText} />
               <Text style={[styles.compactStatVal, { color: theme.text }]}>
                 {hasParking && totalMinutes != null
-                  ? `${totalMinutes} min`
-                  : (durationText && !loading ? durationText : `${driveMinutes ?? '?'} min`)}
+                  ? formatDuration(totalMinutes, { compact: true, maxUnits: 2 })
+                  : (durationText && !loading ? durationText : (driveMinutes != null ? formatDuration(driveMinutes, { compact: true, maxUnits: 2 }) : '—'))}
               </Text>
             </View>
             {!isTransit && (
