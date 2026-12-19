@@ -14,9 +14,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
 const LoginModal = ({ visible, onClose }) => {
   const { loginWithEmail } = useAuth();
+  const { theme } = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
@@ -91,7 +93,7 @@ const LoginModal = ({ visible, onClose }) => {
               </View>
 
               <TouchableOpacity 
-                style={styles.primaryBtn} 
+                style={[styles.primaryBtn, { backgroundColor: theme.brandEmerald }]} 
                 onPress={handleEmailAuth}
                 activeOpacity={0.8}
                 disabled={loading}
@@ -100,7 +102,7 @@ const LoginModal = ({ visible, onClose }) => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={() => setIsSignUp(!isSignUp)} style={styles.toggleBtn}>
-                <Text style={styles.toggleBtnText}>
+                <Text style={[styles.toggleBtnText, { color: theme.brandDeepGreen }]}>
                   {isSignUp ? 'Already have an account? Log In' : "Don't have an account? Sign Up"}
                 </Text>
               </TouchableOpacity>
@@ -252,7 +254,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
   },
   primaryBtn: {
-    backgroundColor: '#3b82f6',
+    backgroundColor: '#0E8953',
     width: '100%',
     paddingVertical: 15,
     borderRadius: 12,
@@ -269,7 +271,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   toggleBtnText: {
-    color: '#3b82f6',
+    color: '#0E6B4E',
     fontSize: 14,
     fontWeight: '600',
   },

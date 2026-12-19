@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState } from 'react-native';
+import { View, Text, Image, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { MosqueContext } from '../context/MosqueContext';
@@ -256,7 +256,8 @@ export default function HomeScreen({ navigation }) {
 
     return (
       <LinearGradient 
-        colors={['#0369a1', '#0f172a']} 
+        testID="prayer-times-card"
+        colors={theme.prayerCardGradient} 
         start={{ x: 0, y: 0 }} 
         end={{ x: 1, y: 1 }} 
         style={styles.prayerCard}
@@ -266,7 +267,7 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.prayerCardTitle}>Prayer Times</Text>
             {userLocationName ? (
               <Text style={styles.prayerCardLocation}>
-                <Ionicons name="location-sharp" size={13} color="#fff" /> {userLocationName}
+                <Ionicons name="location-sharp" size={13} color="#FFFFFF" /> {userLocationName}
               </Text>
             ) : null}
             {prayerDate && (
@@ -280,9 +281,9 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.prayerCardClock}>
               {currentTime.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' })}
             </Text>
-            <View style={[styles.sunrisePill, { backgroundColor: 'rgba(255,255,255,0.15)' }]}>
+            <View style={[styles.sunrisePill, { backgroundColor: theme.prayerCardPillBg }]}>
               <Text style={styles.sunriseText}>
-                <Ionicons name="sunny-outline" size={12} color="#fff" /> Sunrise {activeSunrise}
+                <Ionicons name="sunny-outline" size={12} color="#FFFFFF" /> Sunrise {activeSunrise}
               </Text>
             </View>
           </View>
@@ -294,7 +295,15 @@ export default function HomeScreen({ navigation }) {
           {prayers.map((p, i) => {
             const isActive = i === activeIndex;
             return (
-              <View key={i} style={[styles.prayerItem, isActive && styles.prayerItemActive]}>
+              <View
+                key={i}
+                testID={`prayer-pill-${p.name.toLowerCase()}`}
+                style={[
+                  styles.prayerItem,
+                  { backgroundColor: theme.prayerCardPillBg },
+                  isActive && [styles.prayerItemActive, { backgroundColor: theme.prayerCardActiveBg }],
+                ]}
+              >
                 <Text 
                   style={[styles.prayerName, isActive && styles.prayerNameActive]}
                   numberOfLines={1}
@@ -492,10 +501,10 @@ export default function HomeScreen({ navigation }) {
   }
 
   const utilities = [
-    { id: 'qibla', title: 'Qibla', icon: 'compass-outline', type: 'ion', color: '#6366f1', action: () => Alert.alert('Coming Soon', 'Qibla compass is under development.') },
-    { id: 'quran', title: 'Quran', icon: 'book-open-page-variant-outline', type: 'mci', color: '#10b981', action: () => Alert.alert('Coming Soon', 'Quran reading features are under development.') },
-    { id: 'tracker', title: 'Tracker', icon: 'calendar-check-outline', type: 'mci', color: '#f59e0b', action: () => Alert.alert('Coming Soon', 'Track your daily prayers in an upcoming update.') },
-    { id: 'tasbih', title: 'Tasbih', icon: 'counter', type: 'mci', color: '#f43f5e', action: () => Alert.alert('Coming Soon', 'Digital Tasbih counter coming soon.') },
+    { id: 'qibla', title: 'Qibla', image: require('../../assets/icons/qibla.png'), action: () => Alert.alert('Coming Soon', 'Qibla compass is under development.') },
+    { id: 'quran', title: 'Quran', image: require('../../assets/icons/quran.png'), action: () => Alert.alert('Coming Soon', 'Quran reading features are under development.') },
+    { id: 'tracker', title: 'Tracker', image: require('../../assets/icons/tracker.png'), action: () => Alert.alert('Coming Soon', 'Track your daily prayers in an upcoming update.') },
+    { id: 'tasbih', title: 'Tasbih', image: require('../../assets/icons/tasbih.png'), action: () => Alert.alert('Coming Soon', 'Digital Tasbih counter coming soon.') },
   ];
 
   const utilityShadow = { 
@@ -545,39 +554,30 @@ export default function HomeScreen({ navigation }) {
           {utilities.map(u => (
             <TouchableOpacity 
               key={u.id} 
+              testID={`utility-card-${u.id}`}
               style={[
                 styles.utilityCard, 
+                utilityShadow,
                 { 
-                  backgroundColor: u.color, 
-                  borderColor: u.color,
+                  backgroundColor: theme.card, 
+                  borderColor: theme.border,
                   borderWidth: 1,
-                  ...Platform.select({
-                    ios: {
-                      shadowColor: u.color,
-                      shadowOffset: { width: 0, height: 4 },
-                      shadowOpacity: 0.2,
-                      shadowRadius: 6,
-                    },
-                    android: {
-                      elevation: 3,
-                    }
-                  })
                 }
               ]} 
               activeOpacity={0.8}
               onPress={u.action}
             >
-              <View style={[styles.utilityIconWrapper, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                {u.type === 'ion' ? (
-                  <Ionicons name={u.icon} size={22} color="#ffffff" />
-                ) : (
-                  <MaterialCommunityIcons name={u.icon} size={22} color="#ffffff" />
-                )}
-              </View>
+              <Image
+                testID={`utility-icon-${u.id}`}
+                source={u.image}
+                style={styles.utilityIconImage}
+                resizeMode="contain"
+                accessibilityLabel={`${u.title} icon`}
+              />
               <Text 
                 style={[
                   styles.utilityTitle, 
-                  { color: '#ffffff' }
+                  { color: theme.text }
                 ]} 
                 numberOfLines={1}
               >
@@ -673,7 +673,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     ...Platform.select({
       ios: {
-        shadowColor: '#0369a1',
+        shadowColor: '#0B2E20',
         shadowOffset: { width: 0, height: 10 },
         shadowOpacity: 0.2,
         shadowRadius: 15,
@@ -689,14 +689,14 @@ const styles = StyleSheet.create({
   },
   prayerCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   prayerCardMeta: { flex: 1, paddingRight: 10 },
-  prayerCardTitle: { fontSize: 22, fontFamily: 'Unbounded-Bold', color: '#fff', marginBottom: 4 },
-  prayerCardLocation: { fontSize: 13, color: '#D1FAE5', fontFamily: 'Syne-Bold', marginBottom: 6 },
-  prayerCardDate: { fontSize: 13, color: 'rgba(255,255,255,0.85)', lineHeight: 20 },
+  prayerCardTitle: { fontSize: 22, fontFamily: 'Unbounded-Bold', color: '#FFFFFF', marginBottom: 4 },
+  prayerCardLocation: { fontSize: 13, color: '#FFFFFF', fontFamily: 'Syne-Bold', marginBottom: 6 },
+  prayerCardDate: { fontSize: 13, color: '#FFFFFF', lineHeight: 20 },
   prayerCardClockMeta: { alignItems: 'flex-end', justifyContent: 'center' },
   prayerCardClock: {
     fontSize: 32,
     fontFamily: 'Unbounded-Bold',
-    color: '#fff',
+    color: '#FFFFFF',
     marginBottom: 8,
     fontVariant: ['tabular-nums'],
     letterSpacing: -1,
@@ -706,15 +706,23 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 12,
   },
-  sunriseText: { fontSize: 12, fontWeight: 'bold', color: '#fff' },
+  sunriseText: { fontSize: 12, fontWeight: 'bold', color: '#FFFFFF' },
   prayerCardDivider: { height: 1, marginVertical: 12 },
-  prayerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  prayerItem: { alignItems: 'center', paddingVertical: 10, paddingHorizontal: 2, borderRadius: 14, flex: 1 },
-  prayerItemActive: { backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 14, overflow: 'hidden' },
-  prayerName: { fontSize: 11.5, color: 'rgba(255,255,255,0.7)', marginBottom: 4, fontFamily: 'Syne-Bold' },
-  prayerNameActive: { color: '#fff' },
-  prayerTime: { fontSize: 14, fontWeight: 'bold', color: 'rgba(255,255,255,0.9)', fontVariant: ['tabular-nums'] },
-  prayerTimeActive: { color: '#fff', fontSize: 14.5, fontWeight: 'bold', fontVariant: ['tabular-nums'] },
+  prayerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  prayerItem: {
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 2,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    flex: 1,
+  },
+  prayerItemActive: { borderColor: 'rgba(255,255,255,0.26)', borderRadius: 14, overflow: 'hidden' },
+  prayerName: { fontSize: 11.5, color: '#FFFFFF', marginBottom: 4, fontFamily: 'Syne-Bold' },
+  prayerNameActive: { color: '#FFFFFF' },
+  prayerTime: { fontSize: 14, fontWeight: 'bold', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  prayerTimeActive: { color: '#FFFFFF', fontSize: 14.5, fontWeight: 'bold', fontVariant: ['tabular-nums'] },
   
   primaryStack: {
     paddingHorizontal: 20,
@@ -778,13 +786,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 4,
   },
-  utilityIconWrapper: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.02)',
-    borderRadius: 20,
+  utilityIconImage: {
+    width: 44,
+    height: 44,
     marginBottom: 6,
   },
   utilityTitle: {

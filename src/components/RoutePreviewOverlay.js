@@ -244,10 +244,10 @@ export default function RoutePreviewOverlay({
           <View style={styles.fromToSection}>
             {/* From */}
             <TouchableOpacity style={styles.originRow} onPress={() => setShowStartSearch(true)} activeOpacity={0.7}>
-              <View style={styles.dotBlue} />
+              <View style={[styles.dotBlue, { backgroundColor: theme.brandEmerald }]} />
               <Text style={styles.originLabel} numberOfLines={1}>{startLabel}</Text>
               <View style={styles.editChip}>
-                <Text style={styles.editChipText}>Edit</Text>
+                <Text style={[styles.editChipText, { color: theme.brandDeepGreen }]}>Edit</Text>
               </View>
             </TouchableOpacity>
             {/* Via parking stop */}
@@ -256,8 +256,8 @@ export default function RoutePreviewOverlay({
                 <View style={styles.routeConnector} />
                 <View style={[styles.originRow, { opacity: 0.85 }]}>
                   <MaterialCommunityIcons name="parking" size={16} color={theme.text} style={{marginRight: 4}} />
-                  <Text style={[styles.originLabel, { color: '#1565C0' }]} numberOfLines={1}>{activeDestination.name}</Text>
-                  <Text style={styles.viaTag}>Stop</Text>
+                  <Text style={[styles.originLabel, { color: theme.brandDeepGreen }]} numberOfLines={1}>{activeDestination.name}</Text>
+                  <Text style={[styles.viaTag, { color: theme.brandDeepGreen }]}>Stop</Text>
                 </View>
               </>
             )}
@@ -320,7 +320,7 @@ export default function RoutePreviewOverlay({
           <ScrollView style={styles.transitScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
             {loading ? (
               <View style={styles.transitLoadingRow}>
-                <ActivityIndicator color="#1565C0" />
+                <ActivityIndicator color={theme.brandSky} />
                 <Text style={styles.transitLoadingText}>Fetching transit route…</Text>
               </View>
             ) : transitChain.length > 0 ? (
@@ -434,13 +434,22 @@ export default function RoutePreviewOverlay({
 
           {/* Start button */}
           <TouchableOpacity
-            style={[styles.startBtn, isTransit && styles.startBtnTransit, { flex: 1.2, paddingVertical: 10, borderRadius: 10 }]}
+            style={[
+              styles.startBtn,
+              isTransit && [styles.startBtnTransit, { backgroundColor: theme.brandSky, shadowColor: theme.brandSky }],
+              { flex: 1.2, paddingVertical: 10, borderRadius: 10 },
+            ]}
             onPress={handleStart}
             activeOpacity={0.85}
             disabled={loading}
           >
-            <Ionicons name={isTransit ? 'map-outline' : hasParking ? 'car-outline' : 'navigate'} size={18} color="#fff" style={styles.startIcon} />
-            <Text style={[styles.startText, { fontSize: 14 }]}>
+            <Ionicons
+              name={isTransit ? 'map-outline' : hasParking ? 'car-outline' : 'navigate'}
+              size={18}
+              color={isTransit ? theme.brandForestInk : '#fff'}
+              style={styles.startIcon}
+            />
+            <Text style={[styles.startText, { fontSize: 14 }, isTransit && { color: theme.brandForestInk }]}>
               {isTransit ? 'Open Maps' : hasParking ? 'To Car Park' : 'Start'}
             </Text>
           </TouchableOpacity>
@@ -541,16 +550,16 @@ const styles = StyleSheet.create({
   backIcon: { fontSize: 20, color: '#111', fontWeight: 'bold' },
   fromToSection: { flex: 1 },
   originRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
-  dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#4A90E2', flexShrink: 0 },
+  dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#0E8953', flexShrink: 0 },
   dotGreen: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#2e7d32', flexShrink: 0 },
   originLabel: { flex: 1, fontSize: 14, color: '#222', fontFamily: 'Syne-Regular' },
-  editChip: { backgroundColor: '#e3f2fd', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
-  editChipText: { fontSize: 12, fontFamily: 'Unbounded-Bold', color: '#1565C0' },
+  editChip: { backgroundColor: '#EAF5EB', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  editChipText: { fontSize: 12, fontFamily: 'Unbounded-Bold', color: '#0E6B4E' },
   routeConnector: { width: 2, height: 10, backgroundColor: '#ddd', marginLeft: 4, marginVertical: 1 },
   viaIcon: { fontSize: 13, width: 18, textAlign: 'center', flexShrink: 0 },
   viaTag: {
-    fontSize: 10, fontFamily: 'Unbounded-Bold', color: '#1565C0',
-    backgroundColor: '#e3f2fd', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2,
+    fontSize: 10, fontFamily: 'Unbounded-Bold', color: '#0E6B4E',
+    backgroundColor: '#EAF5EB', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2,
   },
   parkingJourneySub: {
     fontSize: 11, color: '#555', textAlign: 'center',
@@ -667,7 +676,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#059669', borderRadius: 14, paddingVertical: 14, gap: 10,
     shadowColor: '#059669', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 8, elevation: 5,
   },
-  startBtnTransit: { backgroundColor: '#2563EB', shadowColor: '#2563EB' },
+  startBtnTransit: { backgroundColor: '#75C5EA', shadowColor: '#75C5EA' },
   startIcon: { fontSize: 16, color: '#fff' },
   startText: { fontSize: 15, fontFamily: 'Syne-Bold', color: '#fff', letterSpacing: 0.2 },
 

@@ -15,6 +15,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { MosqueContext } from '../context/MosqueContext';
 import { AuthContext } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { useContext } from 'react';
 
 
@@ -28,6 +29,7 @@ const ContributionFlowModal = ({ visible, onClose, mosque }) => {
   const insets = useSafeAreaInsets();
   const { fetchPlaceFromFirebase } = useContext(MosqueContext);
   const { user } = useContext(AuthContext);
+  const { theme } = useTheme();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState({});
 
@@ -105,7 +107,7 @@ const ContributionFlowModal = ({ visible, onClose, mosque }) => {
       <View style={styles.progressContainer}>
         <Text style={styles.progressText}>{progressText}</Text>
         <View style={styles.progressBarBackground}>
-          <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
+          <View style={[styles.progressBarFill, { width: `${progressPercent}%`, backgroundColor: theme.brandEmerald }]} />
         </View>
       </View>
     );
@@ -124,11 +126,11 @@ const ContributionFlowModal = ({ visible, onClose, mosque }) => {
     return (
       <View style={styles.actionContainer}>
         <TouchableOpacity 
-          style={[styles.answerBtn, styles.btnYes]} 
+          style={[styles.answerBtn, styles.btnYes, { borderColor: theme.brandEmerald }]} 
           onPress={() => handleAnswer(true)}
           activeOpacity={0.8}
         >
-          <Text style={styles.btnTextYes}>Yes</Text>
+          <Text style={[styles.btnTextYes, { color: theme.brandDeepGreen }]}>Yes</Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -240,7 +242,7 @@ const styles = StyleSheet.create({
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#3b82f6', // blue-500
+    backgroundColor: '#0E8953',
     borderRadius: 3,
   },
   content: {
@@ -286,13 +288,13 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   btnYes: {
-    backgroundColor: '#eff6ff', // blue-50
-    borderColor: '#3b82f6', // blue-500
+    backgroundColor: '#EAF5EB',
+    borderColor: '#0E8953',
   },
   btnTextYes: {
     fontSize: 18,
     fontFamily: 'Unbounded-Bold',
-    color: '#2563eb', // blue-600
+    color: '#0E6B4E',
   },
   btnNo: {
     backgroundColor: '#fff',

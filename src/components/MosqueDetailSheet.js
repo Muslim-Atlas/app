@@ -360,8 +360,8 @@ const MosqueDetailSheet = React.forwardRef(
           {/* ── Live Stats ── */}
           <View style={[styles.statsRow, { backgroundColor: theme.mode === 'dark' ? 'rgba(30, 41, 59, 0.6)' : 'rgba(241, 245, 249, 0.85)', borderColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)' }]}>
             <View style={styles.statBox}>
-              <View style={[styles.statIconBadge, { backgroundColor: 'rgba(59, 130, 246, 0.12)' }]}>
-                <Ionicons name="car-outline" size={15} color="#3B82F6" />
+              <View style={[styles.statIconBadge, { backgroundColor: theme.mode === 'dark' ? 'rgba(14, 137, 83, 0.22)' : '#EAF5EB' }]}>
+                <Ionicons name="car-outline" size={15} color={theme.mode === 'dark' ? theme.brandLightGreen : theme.brandEmerald} />
               </View>
               <Text style={[styles.statValue, { color: theme.text }]}>
                 {estimatedTimes?.['driving-traffic'] ? formatDuration(estimatedTimes['driving-traffic'], { compact: true, maxUnits: 2 }) : '—'}
@@ -394,7 +394,7 @@ const MosqueDetailSheet = React.forwardRef(
               onPress={handleInfo}
               activeOpacity={0.7}
             >
-              <Ionicons name="information-circle-outline" size={22} color="#0284C7" style={{ marginBottom: 4 }} />
+              <Ionicons name="information-circle-outline" size={22} color={theme.mode === 'dark' ? theme.primary : theme.brandEmerald} style={{ marginBottom: 4 }} />
               <Text style={[styles.actionLabel, { color: theme.text }]}>Info</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -402,7 +402,7 @@ const MosqueDetailSheet = React.forwardRef(
               onPress={handleWebsite}
               activeOpacity={0.7}
             >
-              <Ionicons name="globe-outline" size={22} color="#2563EB" style={{ marginBottom: 4 }} />
+              <Ionicons name="globe-outline" size={22} color={theme.mode === 'dark' ? theme.primary : theme.brandDeepGreen} style={{ marginBottom: 4 }} />
               <Text style={[styles.actionLabel, { color: theme.text }]}>Website</Text>
             </TouchableOpacity>
             {onShowOnMap && (
@@ -981,7 +981,7 @@ const styles = StyleSheet.create({
 
   // Hours
   hoursToggle: { marginBottom: 8 },
-  hoursToggleText: { fontSize: 13, color: '#4A90E2', fontWeight: 'bold' },
+  hoursToggleText: { fontSize: 13, color: '#0E6B4E', fontWeight: 'bold' },
   hourLine: { fontSize: 13, color: '#555', lineHeight: 22 },
 
   // Skeleton

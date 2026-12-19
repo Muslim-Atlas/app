@@ -4,6 +4,17 @@ import { useColorScheme } from 'react-native';
 
 const THEME_STORAGE_KEY = '@mosquemap_theme_preference';
 
+const BRAND_TOKENS = {
+  brandLightGreen: '#9DD1A1',
+  brandEmerald: '#0E8953',
+  brandDeepGreen: '#0E6B4E',
+  brandForestInk: '#0B2E20',
+  brandSky: '#75C5EA',
+  prayerCardGradient: ['#58805B', '#507854', '#486F4C'],
+  prayerCardPillBg: 'rgba(11,46,32,0.16)',
+  prayerCardActiveBg: 'rgba(11,46,32,0.22)',
+};
+
 export const lightTheme = {
   mode: 'light',
   background: '#f8fafc',
@@ -18,12 +29,13 @@ export const lightTheme = {
   chipText: '#334155',
   modalBackdrop: 'rgba(0,0,0,0.6)',
   mapboxStyle: 'mapbox://styles/mapbox/streets-v12',
+  ...BRAND_TOKENS,
 };
 
 export const darkTheme = {
   mode: 'dark',
   background: '#0f172a',
-  card: '#1e293b',
+  card: '#12261C',
   text: '#f8fafc',
   subText: '#94a3b8',
   border: '#334155',
@@ -34,6 +46,7 @@ export const darkTheme = {
   chipText: '#f1f5f9',
   modalBackdrop: 'rgba(0,0,0,0.8)',
   mapboxStyle: 'mapbox://styles/mapbox/dark-v11',
+  ...BRAND_TOKENS,
 };
 
 const ThemeContext = createContext();
