@@ -82,6 +82,10 @@ function gridKey(lat, lng) {
 
 
 
+function getPlaceId(item) {
+  return item?.id ?? item?.place_id ?? null;
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function MapScreen({ route, navigation }) {
@@ -167,6 +171,8 @@ export default function MapScreen({ route, navigation }) {
   const liveCameraState = useRef(null);
   const lastAutoFetchedCoords = useRef(null);
   const isAutoFetchingRef = useRef(false);
+  const pendingSheetOpenRef = useRef(false);
+  const [sheetRequestId, setSheetRequestId] = useState(0);
 
   useEffect(() => { isPreviewingRef.current = isPreviewingRoute; }, [isPreviewingRoute]);
   useEffect(() => { isNavigatingRef.current = isNavigating; }, [isNavigating]);
@@ -239,8 +245,9 @@ export default function MapScreen({ route, navigation }) {
         
         setTimeout(() => {
           cameraRef.current?.setCamera({ centerCoordinate: [mosque.location.longitude, mosque.location.latitude], zoomLevel: 15, animationDuration: 1000 });
+          pendingSheetOpenRef.current = true;
           setSelectedMosque(mosque);
-          setTimeout(() => bottomSheetRef.current?.snapToIndex(viewMode === 'list' ? 3 : 1), 100);
+          setSheetRequestId((n) => n + 1);
         }, 400); // Allow modal to fully close before panning natively
       }
     } else {
@@ -283,33 +290,63 @@ export default function MapScreen({ route, navigation }) {
     });
   }, [location, followUser, isPreviewingRoute]);
 
+  const placesById = useMemo(() => {
+    const map = new Map();
+    (displayData || []).forEach((item) => {
+      if (item?.id != null && item.id !== '') map.set(String(item.id), item);
+      if (item?.place_id != null && item.place_id !== '') map.set(String(item.place_id), item);
+    });
+    return map;
+  }, [displayData]);
+
+  const selectedPlaceId = getPlaceId(selectedMosque);
+
   // ── GeoJSON Feature Collection ─────────────────────────────────────────────
-  // Store lng, lat AND name in properties so onPress can work without a re-lookup
   const displayFeatureCollection = useMemo(() => {
-    const validData = (displayData || []).filter(item => {
-      const lng = item.location?.longitude || item.geometry?.location?.lng;
-      const lat = item.location?.latitude || item.geometry?.location?.lat;
-      return typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat);
+    const sourceItems = isPreviewingRoute
+      ? (displayData || []).filter((item) => {
+          const itemId = getPlaceId(item);
+          return selectedPlaceId != null && itemId != null && String(itemId) === String(selectedPlaceId);
+        })
+      : (displayData || []);
+
+    const features = [];
+    sourceItems.forEach((item) => {
+      const lng = item.location?.longitude ?? item.geometry?.location?.lng;
+      const lat = item.location?.latitude ?? item.geometry?.location?.lat;
+      const placeId = getPlaceId(item);
+      if (
+        placeId == null ||
+        placeId === '' ||
+        typeof lng !== 'number' ||
+        typeof lat !== 'number' ||
+        Number.isNaN(lng) ||
+        Number.isNaN(lat)
+      ) {
+        return;
+      }
+      const normalizedId = String(placeId);
+      features.push({
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: [lng, lat],
+        },
+        properties: {
+          id: normalizedId,
+          placeId: normalizedId,
+          category: activeCategory,
+          isSelected: selectedPlaceId != null && normalizedId === String(selectedPlaceId),
+          iconName: activeCategory === 'food' ? 'food-pin-icon' : 'mosque-pin-icon',
+        },
+      });
     });
 
     return {
       type: 'FeatureCollection',
-      features: validData.map((item, index) => {
-        const lng = item.location?.longitude || item.geometry?.location?.lng;
-        const lat = item.location?.latitude || item.geometry?.location?.lat;
-        return {
-          type: 'Feature',
-          geometry: { 
-            type: 'Point', 
-            coordinates: [lng, lat]
-          },
-          properties: { 
-            placeId: item.id || item.place_id,
-          },
-        };
-      }),
+      features,
     };
-  }, [displayData]);
+  }, [displayData, activeCategory, isPreviewingRoute, selectedPlaceId]);
 
   // ── Route GeoJSON ──────────────────────────────────────────────────────────
   const routeGeoJSON = useMemo(() => {
@@ -713,6 +750,8 @@ export default function MapScreen({ route, navigation }) {
 
   // ── Marker tap via ShapeSource.onPress ─────────────────────────────────────
   const openPlaceSheet = useCallback((fullPlace) => {
+    if (isPreviewingRoute || isPreviewingRef.current || isNavigating || isNavigatingRef.current) return;
+
     console.log('Opening Sheet for:', fullPlace?.displayName?.text || fullPlace?.name);
 
     const placeLat = fullPlace?.location?.latitude ?? fullPlace?.geometry?.location?.lat;
@@ -731,11 +770,20 @@ export default function MapScreen({ route, navigation }) {
       padding: { paddingBottom: 260, paddingTop: 0, paddingLeft: 0, paddingRight: 0 },
     });
 
-    // Pass the FULL nested object to the bottom sheet!
+    // Queue expansion until after selectedMosque commits to avoid @gorhom/bottom-sheet races
+    pendingSheetOpenRef.current = true;
     setSelectedMosque(fullPlace);
+    setSheetRequestId((n) => n + 1);
+  }, [isPreviewingRoute, isNavigating]);
+
+  useEffect(() => {
+    if (!pendingSheetOpenRef.current) return;
+    if (!selectedMosque || isPreviewingRoute || isPreviewingRef.current || isNavigating || isNavigatingRef.current) return;
+
+    pendingSheetOpenRef.current = false;
     const targetIndex = viewMode === 'list' ? 3 : 1;
     bottomSheetRef.current?.snapToIndex(targetIndex);
-  }, [viewMode]);
+  }, [selectedMosque, sheetRequestId, isPreviewingRoute, isNavigating, viewMode]);
 
   // ── Auto-open Deeplinked Place ─────────────────────────────────────────────
   useEffect(() => {
@@ -754,6 +802,8 @@ export default function MapScreen({ route, navigation }) {
         
         if (isPreviewMode) {
            // Open the route chooser overlay (NOT turn-by-turn navigation)
+           pendingSheetOpenRef.current = false;
+           isPreviewingRef.current = true;
            setSelectedMosque(displayData[index]);
            setIsPreviewingRoute(true);
            bottomSheetRef.current?.close();
@@ -766,21 +816,22 @@ export default function MapScreen({ route, navigation }) {
   }, [route?.params?.selectedPlaceId, route?.params?.previewRoute, displayData, openPlaceSheet, navigation]);
 
   const handleShapePress = useCallback((event) => {
-    if (!event?.features?.[0]) return;
-    const props = event.features[0].properties;
-    if (!props || !props.placeId) return;
-    
-    // Find matching index in currently active dataset by ID
-    const match = displayData.find(item => item.id === props.placeId || item.place_id === props.placeId);
+    if (isPreviewingRoute || isPreviewingRef.current || isNavigating || isNavigatingRef.current) return;
+    const props = event?.features?.[0]?.properties;
+    const featureId = props?.id ?? props?.placeId;
+    if (featureId == null || featureId === '') return;
+
+    const match = placesById.get(String(featureId));
     if (match) {
       openPlaceSheet(match);
     }
-  }, [displayData, openPlaceSheet]);
+  }, [placesById, openPlaceSheet, isPreviewingRoute, isNavigating]);
 
   // ── Sheet Change Handler (restore camera on close) ─────────────────────────
   const handleSheetChange = useCallback((index) => {
     if (index === -1) {
       if (isPreviewingRef.current || isNavigatingRef.current) return;
+      pendingSheetOpenRef.current = false;
       
       if (savedCamera.current) {
         cameraRef.current?.setCamera({
@@ -806,9 +857,14 @@ export default function MapScreen({ route, navigation }) {
     }
   }, [displayData.length, searchOrigin, searchArea, searchHalalFood, activeCategory]);
 
-  const handleCloseSheet = useCallback(() => { bottomSheetRef.current?.close(); }, []);
+  const handleCloseSheet = useCallback(() => {
+    pendingSheetOpenRef.current = false;
+    bottomSheetRef.current?.close();
+  }, []);
 
   const handleOpenPreview = useCallback(() => {
+    pendingSheetOpenRef.current = false;
+    isPreviewingRef.current = true;
     setIsPreviewingRoute(true);
     setSelectedTransportMode('walking');
     bottomSheetRef.current?.close();
@@ -821,6 +877,7 @@ export default function MapScreen({ route, navigation }) {
   }, [selectedMosque, getOriginLoc, fetchRouteForMode]);
 
   const handlePreviewBack = useCallback(() => {
+    isPreviewingRef.current = false;
     setIsPreviewingRoute(false);
     setPreviewPolyline([]);
     setPreviewTransitChain([]);
@@ -828,13 +885,11 @@ export default function MapScreen({ route, navigation }) {
     setActiveParkingLot(null);
     setWalkRouteGeoJSON(null);
     if (selectedMosque) {
-      setTimeout(() => {
-        const targetIndex = viewMode === 'list' ? 3 : 1;
-        bottomSheetRef.current?.snapToIndex(targetIndex);
-      }, 100);
+      pendingSheetOpenRef.current = true;
+      setSheetRequestId((n) => n + 1);
     }
     if (location) cameraRef.current?.setCamera({ centerCoordinate: [location.coords.longitude, location.coords.latitude], zoomLevel: 13, animationDuration: 700 });
-  }, [selectedMosque, location, viewMode]);
+  }, [selectedMosque, location]);
 
   const handleStartLocationChange = useCallback((latitude, longitude, label) => {
     if (latitude === null) { setCustomOrigin(null); fetchRouteForMode(selectedTransportMode, selectedMosque, location); }
@@ -1043,6 +1098,7 @@ export default function MapScreen({ route, navigation }) {
             <TouchableOpacity
               style={[styles.categoryToggleSegment, activeCategory === 'mosque' && [styles.toggleSegmentActive, { backgroundColor: theme.tint }]]}
               onPress={() => {
+                pendingSheetOpenRef.current = false;
                 setActiveCategory('mosque');
                 setSelectedMosque(null);
                 bottomSheetRef.current?.close();
@@ -1055,6 +1111,7 @@ export default function MapScreen({ route, navigation }) {
             <TouchableOpacity
               style={[styles.categoryToggleSegment, activeCategory === 'food' && [styles.toggleSegmentActive, { backgroundColor: '#EA580C' }]]}
               onPress={() => {
+                pendingSheetOpenRef.current = false;
                 setActiveCategory('food');
                 setSelectedMosque(null);
                 bottomSheetRef.current?.close();
@@ -1093,13 +1150,59 @@ export default function MapScreen({ route, navigation }) {
 
             <Mapbox.UserLocation visible={true} />
 
+            <Mapbox.Images>
+              <Mapbox.Image name="mosque-pin-icon">
+                <View style={styles.nativePinIcon} collapsable={false}>
+                  <MaterialCommunityIcons name="mosque" size={18} color="#fff" />
+                </View>
+              </Mapbox.Image>
+              <Mapbox.Image name="food-pin-icon">
+                <View style={styles.nativePinIcon} collapsable={false}>
+                  <MaterialCommunityIcons name="silverware-fork-knife" size={18} color="#fff" />
+                </View>
+              </Mapbox.Image>
+            </Mapbox.Images>
+
             <Mapbox.ShapeSource
               key={`places-source-${activeCategory}`}
               id={`places-source-${activeCategory}`}
               shape={displayFeatureCollection}
               onPress={handleShapePress}
               hitbox={{ width: 44, height: 44 }}
-            />
+            >
+              <Mapbox.CircleLayer
+                id={`places-selected-halo-${activeCategory}`}
+                filter={['==', ['get', 'isSelected'], true]}
+                style={{
+                  circleRadius: 30,
+                  circleColor: activeCategory === 'food' ? '#EA580C' : '#059669',
+                  circleOpacity: 0.25,
+                  circleStrokeWidth: 2,
+                  circleStrokeColor: activeCategory === 'food' ? '#FB923C' : '#34D399',
+                }}
+              />
+              <Mapbox.CircleLayer
+                id={`places-circles-${activeCategory}`}
+                style={{
+                  circleRadius: ['case', ['boolean', ['get', 'isSelected'], false], 22, 18],
+                  circleColor: ['case', ['==', ['get', 'category'], 'food'], '#EA580C', '#1b5e20'],
+                  circleStrokeWidth: ['case', ['boolean', ['get', 'isSelected'], false], 3.5, 2.5],
+                  circleStrokeColor: '#ffffff',
+                  circleSortKey: ['case', ['boolean', ['get', 'isSelected'], false], 1, 0],
+                }}
+              />
+              <Mapbox.SymbolLayer
+                id={`places-symbols-${activeCategory}`}
+                style={{
+                  iconImage: ['get', 'iconName'],
+                  iconSize: ['case', ['boolean', ['get', 'isSelected'], false], 1.15, 0.95],
+                  iconAnchor: 'center',
+                  iconAllowOverlap: true,
+                  iconIgnorePlacement: true,
+                  symbolSortKey: ['case', ['boolean', ['get', 'isSelected'], false], 1, 0],
+                }}
+              />
+            </Mapbox.ShapeSource>
 
             {/* Drive/transit route line */}
             {routeGeoJSON && (
@@ -1127,40 +1230,6 @@ export default function MapScreen({ route, navigation }) {
                 />
               </Mapbox.ShapeSource>
             )}
-
-            {/* Using MarkerView for custom React Native UI components! 
-                Capped at top 20 nearest places to completely eliminate Android map lag
-                while perfectly preserving standard React Native UI rendering without native clipping bugs. */}
-            {(isPreviewingRoute ? (displayData || []).filter(m => m.id === selectedMosque?.id) : (displayData || []))
-              .filter(item => {
-                const lng = item.location?.longitude || item.geometry?.location?.lng;
-                const lat = item.location?.latitude || item.geometry?.location?.lat;
-                return typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat);
-              })
-              .slice(0, 20)
-              .map((item, index) => {
-                const lng = item.location?.longitude || item.geometry?.location?.lng;
-                const lat = item.location?.latitude || item.geometry?.location?.lat;
-
-                return (
-                <Mapbox.MarkerView
-                  key={`pa-${activeCategory}-${item.id || item.place_id || index.toString()}`}
-                  id={`pa-${activeCategory}-${item.id || index}`}
-                  coordinate={[lng, lat]}
-                  allowOverlap={true}
-                >
-                  <TouchableOpacity 
-                    style={styles.markerWrapper} 
-                    onPress={() => openPlaceSheet(item)}
-                    activeOpacity={0.85}
-                  >
-                    <View style={[styles.marker, activeCategory === 'food' ? { backgroundColor: '#EA580C' } : {}]} collapsable={false}>
-                      <MaterialCommunityIcons name={activeCategory === 'food' ? 'silverware-fork-knife' : 'mosque'} size={18} color='#fff' />
-                    </View>
-                    <View style={[styles.markerStem, activeCategory === 'food' ? { backgroundColor: '#EA580C' } : {}]} collapsable={false} />
-                  </TouchableOpacity>
-                </Mapbox.MarkerView>
-              )})}
 
             {/* Car park marker */}
             {activeParkingLot && (
@@ -1706,7 +1775,15 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
 
-  // Mosque/Food markers
+  // Mosque/Food native symbol icon snapshot container
+  nativePinIcon: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Car park marker
   markerWrapper: {
     width: 48,
     height: 60,
