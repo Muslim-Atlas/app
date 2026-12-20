@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform, Alert, Linking } from 'react-native';
 import { calculatePrayerTimes } from './prayerEngine';
 
@@ -27,6 +28,13 @@ const PRAYER_META = {
 };
 
 const PRAYERS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+export const SCHEDULED_REMINDERS_KEY = '@muslimatlas_scheduled_reminders';
+const REMINDER_KEY_PATTERN = /^[A-Za-z]+-(\d{4}-\d{2}-\d{2})-\d+$/;
+const REMINDER_RETENTION_DAYS = 2;
+
+let activeSchedulePromise = null;
+let activeScheduleSignature = null;
+let pendingSchedule = null;
 
 // ---------------------------------------------------------------------------
 // Android notification channels
@@ -179,25 +187,158 @@ function buildDate(baseDate, hours, minutes) {
 }
 
 /**
+ * Format a Date as local "YYYY-MM-DD".
+ */
+function formatDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Load persisted pre-reminder keys from AsyncStorage and prune entries older than 2 days.
+ */
+async function loadAndPruneReminderRecords(now) {
+  const cutoffDate = new Date(now);
+  cutoffDate.setHours(0, 0, 0, 0);
+  cutoffDate.setDate(cutoffDate.getDate() - REMINDER_RETENTION_DAYS);
+  const cutoffKey = formatDateKey(cutoffDate);
+
+  let parsed = {};
+  try {
+    const raw = await AsyncStorage.getItem(SCHEDULED_REMINDERS_KEY);
+    if (raw) {
+      const candidate = JSON.parse(raw);
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsed = candidate;
+      }
+    }
+  } catch (e) {
+    console.warn('[NotificationService] Failed to read scheduled reminder keys:', e);
+    return { records: {}, dirty: false };
+  }
+
+  const records = {};
+  let dirty = false;
+  for (const [key, value] of Object.entries(parsed)) {
+    const match = REMINDER_KEY_PATTERN.exec(key);
+    if (match && match[1] >= cutoffKey) {
+      records[key] = value;
+    } else {
+      dirty = true;
+    }
+  }
+
+  return { records, dirty };
+}
+
+async function saveReminderRecords(records) {
+  try {
+    await AsyncStorage.setItem(SCHEDULED_REMINDERS_KEY, JSON.stringify(records));
+  } catch (e) {
+    console.warn('[NotificationService] Failed to save scheduled reminder keys:', e);
+  }
+}
+
+function stableSerialize(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableSerialize).join(',')}]`;
+  }
+  const keys = Object.keys(value)
+    .filter(k => value[k] !== undefined)
+    .sort();
+  return `{${keys.map(k => `${JSON.stringify(k)}:${stableSerialize(value[k])}`).join(',')}}`;
+}
+
+function getScheduleSignature(coords, prayerSettings, notificationSettings, days) {
+  return stableSerialize({
+    coords: coords ? { latitude: coords.latitude, longitude: coords.longitude } : null,
+    prayerSettings: prayerSettings || null,
+    notificationSettings: notificationSettings || null,
+    days,
+  });
+}
+
+/**
  * Schedule all prayer notifications for the next `days` days.
  *
  * Uses exact alarm triggers (AlarmManager.setExactAndAllowWhileIdle on Android)
  * so notifications fire at the precise second even in Doze/standby mode.
+ * Overlapping calls are serialized and coalesced so cancellations and schedules
+ * never race each other.
  *
  * @param {object} coords               - { latitude, longitude }
  * @param {object} prayerSettings       - { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule }
  * @param {object} notificationSettings - { enabled, prayers, preReminderEnabled, preReminderMinutes }
  * @param {number} days                 - Days ahead to pre-schedule (default: 7)
  */
-export async function scheduleAllPrayerNotifications(coords, prayerSettings, notificationSettings, days = 7) {
-  // Always cancel first to avoid duplicates when settings change
-  await cancelAllPrayerNotifications();
+export function scheduleAllPrayerNotifications(coords, prayerSettings, notificationSettings, days = 7) {
+  const signature = getScheduleSignature(coords, prayerSettings, notificationSettings, days);
 
-  if (!notificationSettings?.enabled) return;
-  if (!coords?.latitude || !coords?.longitude) return;
+  if (activeSchedulePromise) {
+    if (!pendingSchedule && signature === activeScheduleSignature) {
+      return activeSchedulePromise;
+    }
+
+    if (pendingSchedule) {
+      pendingSchedule.args = [coords, prayerSettings, notificationSettings, days];
+      pendingSchedule.signature = signature;
+      return pendingSchedule.promise;
+    }
+
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    pendingSchedule = {
+      args: [coords, prayerSettings, notificationSettings, days],
+      signature,
+      promise,
+      resolve,
+      reject,
+    };
+    return promise;
+  }
+
+  const run = async (nextArgs, nextSignature) => {
+    activeScheduleSignature = nextSignature;
+    try {
+      return await executeScheduleAllPrayerNotifications(...nextArgs);
+    } finally {
+      if (pendingSchedule) {
+        const queued = pendingSchedule;
+        pendingSchedule = null;
+        const followUp = run(queued.args, queued.signature);
+        activeSchedulePromise = followUp;
+        followUp.then(queued.resolve, queued.reject);
+      } else {
+        activeSchedulePromise = null;
+        activeScheduleSignature = null;
+      }
+    }
+  };
+
+  activeSchedulePromise = run([coords, prayerSettings, notificationSettings, days], signature);
+  return activeSchedulePromise;
+}
+
+async function executeScheduleAllPrayerNotifications(coords, prayerSettings, notificationSettings, days = 7) {
+  if (!notificationSettings?.enabled || !coords?.latitude || !coords?.longitude) {
+    await cancelAllPrayerNotifications();
+    return;
+  }
 
   const hasPermission = await hasNotificationPermissions();
-  if (!hasPermission) return;
+  if (!hasPermission) {
+    await cancelAllPrayerNotifications();
+    return;
+  }
 
   // On Android 12+, verify exact alarm capability (silently — alert already shown at setup)
   if (Platform.OS === 'android') {
@@ -211,12 +352,29 @@ export async function scheduleAllPrayerNotifications(coords, prayerSettings, not
     } catch (_e) { /* older Android — skip check */ }
   }
 
-  const { prayers = {}, preReminders = {}, preReminderEnabled = false, preReminderMinutes = 15 } = notificationSettings;
   const now = new Date();
-  let scheduledCount = 0;
+  const { records: reminderRecords, dirty: prunedRecords } = await loadAndPruneReminderRecords(now);
+  let recordsDirty = prunedRecords;
+
+  let existingIds = new Set();
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    existingIds = new Set(
+      scheduled
+        .filter(n => n.identifier?.startsWith('prayer-'))
+        .map(n => n.identifier),
+    );
+  } catch (e) {
+    console.warn('[NotificationService] Failed to read scheduled notifications:', e);
+  }
+
+  const { prayers = {}, preReminders = {}, preReminderEnabled = false, preReminderMinutes = 15 } = notificationSettings;
+  const keptIds = new Set();
+  const atTimeRequests = [];
+  const reminderRequests = [];
 
   for (let dayOffset = 0; dayOffset < days; dayOffset++) {
-    const targetDate = new Date();
+    const targetDate = new Date(now);
     targetDate.setDate(targetDate.getDate() + dayOffset);
     targetDate.setHours(0, 0, 0, 0);
 
@@ -227,10 +385,7 @@ export async function scheduleAllPrayerNotifications(coords, prayerSettings, not
       prayerSettings,
     );
 
-    const year = targetDate.getFullYear();
-    const month = String(targetDate.getMonth() + 1).padStart(2, '0');
-    const day = String(targetDate.getDate()).padStart(2, '0');
-    const dateKey = `${year}-${month}-${day}`;
+    const dateKey = formatDateKey(targetDate);
 
     for (const prayer of PRAYERS) {
       if (!prayers[prayer]) continue;
@@ -247,8 +402,10 @@ export async function scheduleAllPrayerNotifications(coords, prayerSettings, not
 
       // ── At-time notification ─────────────────────────────────────────────
       const atTimeId = `prayer-${prayer}-${dateKey}`;
-      try {
-        await Notifications.scheduleNotificationAsync({
+      atTimeRequests.push({
+        prayer,
+        dateKey,
+        request: {
           identifier: atTimeId,
           content: {
             title: `${meta.emoji} It's time for ${prayer}`,
@@ -262,11 +419,8 @@ export async function scheduleAllPrayerNotifications(coords, prayerSettings, not
             date: prayerDate,
             ...(Platform.OS === 'android' && { channelId: 'prayer-times' }),
           },
-        });
-        scheduledCount++;
-      } catch (e) {
-        console.warn(`[NotificationService] Failed to schedule ${prayer} at-time for ${dateKey}:`, e);
-      }
+        },
+      });
 
       // ── Pre-reminder notification (per-prayer configuration) ──────────────
       const prayerPreReminder = preReminders[prayer] || {
@@ -279,55 +433,79 @@ export async function scheduleAllPrayerNotifications(coords, prayerSettings, not
         const reminderDate = new Date(prayerDate.getTime() - reminderMinutes * 60_000);
         if (reminderDate > now) {
           const reminderId = `prayer-reminder-${prayer}-${dateKey}`;
-          try {
-            await Notifications.scheduleNotificationAsync({
-              identifier: reminderId,
-              content: {
-                title: `⏰ ${reminderMinutes} min until ${prayer}`,
-                body: `There's ${reminderMinutes} ${reminderMinutes === 1 ? 'minute' : 'minutes'} until ${prayer} (${times[prayer]})`,
-                sound: 'default',
-                data: { prayer, type: 'reminder', time: times[prayer] },
-                ...(Platform.OS === 'android' && { channelId: 'prayer-reminders' }),
-              },
-              trigger: {
-                type: 'date',
-                date: reminderDate,
-                ...(Platform.OS === 'android' && { channelId: 'prayer-reminders' }),
-              },
-            });
-            scheduledCount++;
-          } catch (e) {
-            console.warn(`[NotificationService] Failed to schedule ${prayer} reminder for ${dateKey}:`, e);
-          }
-        } else if (dayOffset === 0 && prayerDate > now && (prayerDate.getTime() - now.getTime()) >= 30_000) {
-          // If the pre-reminder threshold has already passed today, but prayer is still in the future!
-          // (e.g. user enabled 25 min reminder when 23 mins left).
-          // Schedule an immediate reminder (in 1.5s) so the user gets alerted right away!
-          const minsRemaining = Math.max(1, Math.round((prayerDate.getTime() - now.getTime()) / 60_000));
-          const reminderId = `prayer-reminder-${prayer}-${dateKey}-now`;
-          try {
-            await Notifications.scheduleNotificationAsync({
-              identifier: reminderId,
-              content: {
-                title: `⏰ ${minsRemaining} min until ${prayer}`,
-                body: `There's ${minsRemaining} ${minsRemaining === 1 ? 'minute' : 'minutes'} until ${prayer} (${times[prayer]})`,
-                sound: 'default',
-                data: { prayer, type: 'reminder', time: times[prayer] },
-                ...(Platform.OS === 'android' && { channelId: 'prayer-reminders' }),
-              },
-              trigger: {
-                type: 'date',
-                date: new Date(Date.now() + 1500),
-                ...(Platform.OS === 'android' && { channelId: 'prayer-reminders' }),
+          const reminderKey = `${prayer}-${dateKey}-${reminderMinutes}`;
+          const reminderTimestamp = reminderDate.getTime();
+
+          if (existingIds.has(reminderId) && reminderRecords[reminderKey] === reminderTimestamp) {
+            keptIds.add(reminderId);
+          } else {
+            reminderRequests.push({
+              prayer,
+              dateKey,
+              reminderKey,
+              reminderTimestamp,
+              request: {
+                identifier: reminderId,
+                content: {
+                  title: `⏰ ${reminderMinutes} min until ${prayer}`,
+                  body: `There's ${reminderMinutes} ${reminderMinutes === 1 ? 'minute' : 'minutes'} until ${prayer} (${times[prayer]})`,
+                  sound: 'default',
+                  data: { prayer, type: 'reminder', time: times[prayer] },
+                  ...(Platform.OS === 'android' && { channelId: 'prayer-reminders' }),
+                },
+                trigger: {
+                  type: 'date',
+                  date: reminderDate,
+                  ...(Platform.OS === 'android' && { channelId: 'prayer-reminders' }),
+                },
               },
             });
-            scheduledCount++;
-          } catch (e) {
-            console.warn(`[NotificationService] Failed to schedule catch-up reminder for ${prayer}:`, e);
           }
         }
       }
     }
+  }
+
+  // Cancel stale or superseded prayer notifications while preserving matching pre-reminders
+  const idsToCancel = Array.from(existingIds).filter(id => !keptIds.has(id));
+  if (idsToCancel.length > 0) {
+    try {
+      await Promise.all(idsToCancel.map(id => Notifications.cancelScheduledNotificationAsync(id)));
+    } catch (e) {
+      console.warn('[NotificationService] Failed to cancel stale notifications:', e);
+    }
+  }
+
+  let scheduledCount = 0;
+
+  for (const { prayer, dateKey, request } of atTimeRequests) {
+    try {
+      await Notifications.scheduleNotificationAsync(request);
+      scheduledCount++;
+    } catch (e) {
+      console.warn(`[NotificationService] Failed to schedule ${prayer} at-time for ${dateKey}:`, e);
+    }
+  }
+
+  for (const { prayer, dateKey, reminderKey, reminderTimestamp, request } of reminderRequests) {
+    try {
+      await Notifications.scheduleNotificationAsync(request);
+      const keyPrefix = `${prayer}-${dateKey}-`;
+      for (const existingKey of Object.keys(reminderRecords)) {
+        if (existingKey.startsWith(keyPrefix) && existingKey !== reminderKey) {
+          delete reminderRecords[existingKey];
+        }
+      }
+      reminderRecords[reminderKey] = reminderTimestamp;
+      recordsDirty = true;
+      scheduledCount++;
+    } catch (e) {
+      console.warn(`[NotificationService] Failed to schedule ${prayer} reminder for ${dateKey}:`, e);
+    }
+  }
+
+  if (recordsDirty) {
+    await saveReminderRecords(reminderRecords);
   }
 
   console.log(`[NotificationService] ✓ Scheduled ${scheduledCount} notifications over ${days} days.`);

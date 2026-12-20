@@ -130,25 +130,26 @@ export default function HomeScreen({ navigation }) {
     registerBackgroundNotificationTask();
   }, []);
 
-  // Reschedule whenever location, prayer settings, or notification settings change.
+  // Reschedule whenever coordinates, prayer settings, or notification settings change.
   // This covers: toggling a prayer on/off, changing pre-reminder minutes,
   // changing calculation method / offsets, or moving to a new location.
+  const activeCoords = location?.coords || userLocation?.coords;
+  const activeLat = activeCoords?.latitude ?? null;
+  const activeLng = activeCoords?.longitude ?? null;
+
   useEffect(() => {
-    const coords = location?.coords || userLocation?.coords;
-    if (!coords) return;
-
-    const prayerSettings = { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timeZone: timezone };
-
     if (!notificationSettings?.enabled) {
       // If notifications turned off, cancel everything immediately
       cancelAllPrayerNotifications();
       return;
     }
+    if (activeLat == null || activeLng == null) return;
 
-    scheduleAllPrayerNotifications(coords, prayerSettings, notificationSettings);
+    const prayerSettings = { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timeZone: timezone };
+    scheduleAllPrayerNotifications({ latitude: activeLat, longitude: activeLng }, prayerSettings, notificationSettings);
   }, [
-    location,
-    userLocation,
+    activeLat,
+    activeLng,
     notificationSettings,
     asrMethod,
     prayerOffsets,
@@ -162,14 +163,13 @@ export default function HomeScreen({ navigation }) {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        const coords = location?.coords || userLocation?.coords;
-        if (!coords || !notificationSettings?.enabled) return;
+        if (activeLat == null || activeLng == null || !notificationSettings?.enabled) return;
         const prayerSettings = { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timeZone: timezone };
-        scheduleAllPrayerNotifications(coords, prayerSettings, notificationSettings);
+        scheduleAllPrayerNotifications({ latitude: activeLat, longitude: activeLng }, prayerSettings, notificationSettings);
       }
     });
     return () => subscription.remove();
-  }, [location, userLocation, notificationSettings, asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timezone]);
+  }, [activeLat, activeLng, notificationSettings, asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timezone]);
 
   const fetchPrayerTimes = async (lat, lng) => {
     const controller = new AbortController();
