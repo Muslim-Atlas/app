@@ -16,12 +16,15 @@ import { useTheme } from '../context/ThemeContext';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { calculatePrayerTimes } from '../utils/prayerEngine';
 import { usePrayerSettings } from '../context/PrayerSettingsContext';
+import {
+  MAX_DISCOVERY_RADIUS_METERS,
+  haversineDistance,
+  getPlaceCoords,
+  computeDiscoveryCameraFit,
+} from '../utils/discoveryRadius';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
-const SEARCH_RADIUS_METERS = 5000;
-const MAX_RADIUS_METERS = 10000;
-// Show "Search this area" button after moving more than 3km from last fetch
-const SEARCH_BUTTON_THRESHOLD_METERS = 3000;
+const MAX_RADIUS_METERS = MAX_DISCOVERY_RADIUS_METERS;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -60,14 +63,6 @@ function buildTransitChain(steps) {
   }).filter(Boolean);
 }
 
-function haversineDistance(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (d) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function estimateMinutes(distanceM, mode) {
   const roadFactor = mode === 'walking' ? 1.2 : 1.35;
   const speed = { walking: 83, 'driving-traffic': 500, transit: 267 };
@@ -93,7 +88,7 @@ export default function MapScreen({ route, navigation }) {
   // ── Global Context ──
   const { 
     userLocation: location, mosques, halalFood, isLoading: loading, isPlacesLoading, error, 
-    searchArea, loadMoreMosques, fetchCount,
+    searchArea,
     searchOrigin, setSearchOrigin, searchLocationName, setSearchLocationName,
     fetchSingleMosque, geocodePlace,
     isRefreshing, forceRefreshData, searchHalalFood
@@ -169,8 +164,35 @@ export default function MapScreen({ route, navigation }) {
   useEffect(() => { isPreviewingRef.current = isPreviewingRoute; }, [isPreviewingRoute]);
   useEffect(() => { isNavigatingRef.current = isNavigating; }, [isNavigating]);
 
-  // ── Display Data ──
-  const displayData = activeCategory === 'mosque' ? (mosques || []) : (halalFood || []);
+  const listStartLocation = searchOrigin || location;
+  // ── Sorted Mosques / Halal Food & displayData ──
+  const sortedMosques = useMemo(() => {
+    if (!listStartLocation) return mosques || [];
+    const sLat = listStartLocation.coords?.latitude;
+    const sLng = listStartLocation.coords?.longitude;
+    if (!Number.isFinite(sLat) || !Number.isFinite(sLng)) return mosques || [];
+    return [...(mosques || [])].map(m => {
+      const coords = getPlaceCoords(m);
+      if (!coords) return m;
+      const distMeters = haversineDistance(sLat, sLng, coords.lat, coords.lng);
+      return { ...m, distMeters };
+    }).sort((a, b) => a.distMeters - b.distMeters);
+  }, [mosques, listStartLocation]);
+
+  const sortedFood = useMemo(() => {
+    if (!listStartLocation) return halalFood || [];
+    const sLat = listStartLocation.coords?.latitude;
+    const sLng = listStartLocation.coords?.longitude;
+    if (!Number.isFinite(sLat) || !Number.isFinite(sLng)) return halalFood || [];
+    return [...(halalFood || [])].map(f => {
+      const coords = getPlaceCoords(f);
+      if (!coords) return f;
+      const distMeters = haversineDistance(sLat, sLng, coords.lat, coords.lng);
+      return { ...f, distMeters };
+    }).sort((a, b) => a.distMeters - b.distMeters);
+  }, [halalFood, listStartLocation]);
+
+  const displayData = activeCategory === 'mosque' ? sortedMosques : sortedFood;
 
   // ── Expand List Sheet when arriving from Home CTAs ──
   useEffect(() => {
@@ -221,7 +243,7 @@ export default function MapScreen({ route, navigation }) {
         if (activeCategory === 'food') {
           await searchHalalFood(loc.latitude, loc.longitude, newOrigin, 20, true);
         } else {
-          await searchArea(loc.latitude, loc.longitude, MAX_RADIUS_METERS, newOrigin, 10, true);
+          await searchArea(loc.latitude, loc.longitude, MAX_RADIUS_METERS, newOrigin, 20, true);
         }
       }
     }
@@ -319,11 +341,10 @@ export default function MapScreen({ route, navigation }) {
     if (!selectedMosque) return null;
     const oLat = customOrigin?.latitude ?? location?.coords?.latitude;
     const oLng = customOrigin?.longitude ?? location?.coords?.longitude;
-    if (!oLat || !oLng) return null;
-    const mLat = selectedMosque.location?.latitude ?? selectedMosque.geometry?.location?.lat;
-    const mLng = selectedMosque.location?.longitude ?? selectedMosque.geometry?.location?.lng;
-    if (typeof mLat !== 'number' || typeof mLng !== 'number') return null;
-    return haversineDistance(oLat, oLng, mLat, mLng);
+    if (!Number.isFinite(oLat) || !Number.isFinite(oLng)) return null;
+    const mCoords = getPlaceCoords(selectedMosque);
+    if (!mCoords) return null;
+    return haversineDistance(oLat, oLng, mCoords.lat, mCoords.lng);
   }, [selectedMosque, location, customOrigin]);
 
   const estimatedTimes = useMemo(() => {
@@ -451,7 +472,7 @@ export default function MapScreen({ route, navigation }) {
       isAutoFetchingRef.current = true;
 
       Promise.all([
-        searchArea(lat, lng, 10000, origin, 10, false),
+        searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, false),
         searchHalalFood(lat, lng, origin, 20, false),
       ]).finally(() => {
         isAutoFetchingRef.current = false;
@@ -459,101 +480,25 @@ export default function MapScreen({ route, navigation }) {
     }
   }, [location, searchOrigin, mosques.length, halalFood.length, activeCategory, searchArea, searchHalalFood]);
 
-  // Dynamic density-based zoom: zoom in closer if pins are clustered near the center
+  // Auto-fit camera bounds to frame active origin + nearest visible pin(s)
+  // on initial load, origin change, and category switch with safe top/bottom padding.
   useEffect(() => {
     if (isPreviewingRoute || selectedMosque || !cameraRef.current || !displayData || displayData.length === 0) return;
 
     const origin = searchOrigin?.coords || location?.coords;
     if (!origin) return;
-    const originLng = origin.longitude;
-    const originLat = origin.latitude;
 
-    // Filter to closest 5 pins
-    const localPins = displayData.slice(0, 5);
+    const cameraConfig = computeDiscoveryCameraFit(origin, displayData, {
+      paddingTop: 120,
+      paddingBottom: 280,
+      paddingLeft: 80,
+      paddingRight: 80,
+      animationDuration: 1000,
+    });
+    if (!cameraConfig) return;
 
-    // If the closest pin is further than 5km, center on user at zoom 13
-    const nearest = localPins[0];
-    const nearestLat = nearest?.location?.latitude ?? nearest?.geometry?.location?.lat;
-    const nearestLng = nearest?.location?.longitude ?? nearest?.geometry?.location?.lng;
-    
-    if (typeof nearestLat !== 'number' || typeof nearestLng !== 'number' || isNaN(nearestLat) || isNaN(nearestLng)) return;
-
-    const distToNearest = haversineDistance(originLat, originLng, nearestLat, nearestLng);
-    if (distToNearest > 5000) {
-      cameraRef.current.setCamera({
-        centerCoordinate: [originLng, originLat],
-        zoomLevel: 13,
-        animationDuration: 1000,
-        animationMode: 'easeTo',
-      });
-      return;
-    }
-
-    // ── Density Detection & Clustering ──
-    // Determine if the pins are clustered closely together, indicating high density.
-    // If so, we should focus on the cluster and apply an optimal minimum box span (zoom ~17-18)
-    // so pins do not overlap but are also not street-view level 20.
-    const pinsWithDistance = localPins.map(p => {
-      const lat = p.location?.latitude ?? p.geometry?.location?.lat;
-      const lng = p.location?.longitude ?? p.geometry?.location?.lng;
-      const dist = (typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng))
-        ? haversineDistance(nearestLat, nearestLng, lat, lng)
-        : Infinity;
-      return { pin: p, lat, lng, dist };
-    }).filter(p => p.dist !== Infinity && !isNaN(p.dist) && typeof p.lat === 'number' && typeof p.lng === 'number' && !isNaN(p.lat) && !isNaN(p.lng));
-
-    // If there is at least one other pin within 400 meters of the nearest pin,
-    // we classify it as a dense cluster.
-    const denseClusterPins = pinsWithDistance.filter(p => p.dist <= 400);
-    const isDense = denseClusterPins.length >= 2;
-
-    // To prevent far-away pins (outliers) from pulling the zoom out and causing
-    // the cluster to overlap, we fit bounds only to the cluster if it's dense.
-    const targetPins = isDense ? denseClusterPins : pinsWithDistance;
-
-    // Include user's location coordinate so the dot is always in frame
-    const coords = [
-      [originLng, originLat],
-      ...targetPins.map(p => [p.lng, p.lat])
-    ];
-
-    if (coords.length > 0) {
-      let maxLat = Math.max(...coords.map(c => c[1]));
-      let minLat = Math.min(...coords.map(c => c[1]));
-      let maxLng = Math.max(...coords.map(c => c[0]));
-      let minLng = Math.min(...coords.map(c => c[0]));
-
-      // If dense, use a minBoxSpan that keeps the zoom around 17.5 - 18.0 (approx 0.0012)
-      // Otherwise, use 0.002 to keep the zoom around 16.5 - 17.0.
-      const minBoxSpan = isDense ? 0.0012 : 0.002;
-      const latDiff = maxLat - minLat;
-      const lngDiff = maxLng - minLng;
-
-      if (latDiff < minBoxSpan) {
-        const pad = (minBoxSpan - latDiff) / 2;
-        maxLat += pad;
-        minLat -= pad;
-      }
-      if (lngDiff < minBoxSpan) {
-        const pad = (minBoxSpan - lngDiff) / 2;
-        maxLng += pad;
-        minLng -= pad;
-      }
-
-      cameraRef.current.setCamera({
-        bounds: {
-          ne: [maxLng, maxLat],
-          sw: [minLng, minLat],
-          paddingTop: 120,
-          paddingBottom: 280,
-          paddingLeft: 80,
-          paddingRight: 80,
-        },
-        animationDuration: 1000,
-        animationMode: 'easeTo',
-      });
-    }
-  }, [activeCategory, displayData, isPreviewingRoute, selectedMosque?.id]);
+    cameraRef.current.setCamera(cameraConfig);
+  }, [activeCategory, displayData, searchOrigin ? searchOrigin.coords?.latitude : location?.coords?.latitude, searchOrigin ? searchOrigin.coords?.longitude : location?.coords?.longitude, isPreviewingRoute, selectedMosque?.id]);
 
   // Compute Next Prayer for the explicitly selected Mosque
   useEffect(() => {
@@ -650,7 +595,7 @@ export default function MapScreen({ route, navigation }) {
     if (activeCategory === 'food') {
       await searchHalalFood(lat, lng, origin, 20, true);
     } else {
-      await searchArea(lat, lng, 10000, origin, 10, true);
+      await searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, true);
     }
     
     lastFetchedLocation.current = { lat, lng };
@@ -665,7 +610,7 @@ export default function MapScreen({ route, navigation }) {
     if (activeCategory === 'food') {
       await searchHalalFood(lat, lng, origin, 20, true);
     } else {
-      await searchArea(lat, lng, 30000, origin, 20, true);
+      await searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, true);
     }
   }, [searchOrigin, location, activeCategory, searchArea, searchHalalFood]);
 
@@ -808,9 +753,9 @@ export default function MapScreen({ route, navigation }) {
       // Auto-fetch surrounding places if we only have 1 (from a specific place search)
       if (displayData.length === 1 && searchOrigin) {
         if (activeCategory === 'food') {
-          searchHalalFood(searchOrigin.coords.latitude, searchOrigin.coords.longitude, searchOrigin, 10, false);
+          searchHalalFood(searchOrigin.coords.latitude, searchOrigin.coords.longitude, searchOrigin, 20, false);
         } else {
-          searchArea(searchOrigin.coords.latitude, searchOrigin.coords.longitude, MAX_RADIUS_METERS, searchOrigin, 10, false);
+          searchArea(searchOrigin.coords.latitude, searchOrigin.coords.longitude, MAX_RADIUS_METERS, searchOrigin, 20, false);
         }
       }
     }
@@ -1186,6 +1131,7 @@ export default function MapScreen({ route, navigation }) {
         />
       )}
 
+
       {/* ── Places Loading indicator for Map View ──── */}
       {isPlacesLoading && !isPreviewingRoute && !searching && (
         <View style={[
@@ -1223,7 +1169,7 @@ export default function MapScreen({ route, navigation }) {
             onPress={handleSearchWiderArea}
             activeOpacity={0.8}
           >
-            <Text style={styles.mapSearchWiderBtnText}>Search 30km</Text>
+            <Text style={styles.mapSearchWiderBtnText}>Search 50km</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1254,8 +1200,6 @@ export default function MapScreen({ route, navigation }) {
             onRefresh={forceRefreshData}
             onSelectPlace={openPlaceSheet}
             onSearchWiderArea={handleSearchWiderArea}
-            onLoadMore={loadMoreMosques}
-            fetchCount={fetchCount}
             initialIndex={selectedMosque ? -1 : 0}
           />
         </View>
@@ -1405,8 +1349,7 @@ const styles = StyleSheet.create({
   toggleSegmentIconActive: {
     opacity: 1.0,
   },
-
-  // Bottom Sheet wrappers — elevated above Android map layer
+  // Bottom Sheet wrapper — elevated above Android map layer
   listSheetContainer: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 998,
