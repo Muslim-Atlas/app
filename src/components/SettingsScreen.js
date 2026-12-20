@@ -318,7 +318,7 @@ export default function SettingsScreen() {
           <SettingsSection title="Preferences">
             <SettingsRow
               icon="speedometer-outline"
-              iconBg="#0284C7"
+              iconBg={theme.brandEmerald}
               title="Distance Units"
               value={unitSystem === UNIT_SYSTEMS.METRIC ? 'Kilometers (km)' : 'Miles (mi)'}
               showChevron
@@ -415,7 +415,7 @@ export default function SettingsScreen() {
             {/* High Latitude Rule Selection */}
             <SettingsRow
               icon="globe"
-              iconBg="#0284C7"
+              iconBg={theme.brandDeepGreen}
               title="High Latitude"
               value={selectedRuleObj?.label?.split(' (')[0] || highLatitudeRule}
               showChevron
@@ -536,7 +536,7 @@ export default function SettingsScreen() {
             {/* Master Toggle Row */}
             <SettingsRow
               icon="notifications"
-              iconBg="#007AFF"
+              iconBg={theme.brandEmerald}
               title="Allow Notifications"
               rightElement={
                 <Switch
@@ -683,7 +683,7 @@ export default function SettingsScreen() {
             />
             <SettingsRow
               icon="cloud-download"
-              iconBg="#3B82F6"
+              iconBg={theme.brandDeepGreen}
               title="Check for Updates"
               subtitle={isCheckingUpdate ? 'Checking GitHub releases...' : 'Check for newer releases'}
               showChevron

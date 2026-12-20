@@ -96,7 +96,7 @@ const MosqueExtendedInfoModal = ({ visible, onClose, mosque, crowdsourcedData })
        return null;
     }
 
-    const voteColor = hasVoted ? theme.subText : (theme.mode === 'dark' ? '#93c5fd' : '#2563eb');
+    const voteColor = hasVoted ? theme.subText : (theme.mode === 'dark' ? theme.brandLightGreen : theme.brandDeepGreen);
 
     return (
       <View style={styles.trustScoreRow}>
@@ -108,8 +108,8 @@ const MosqueExtendedInfoModal = ({ visible, onClose, mosque, crowdsourcedData })
           style={[
             styles.confirmBtn, 
             { 
-              backgroundColor: theme.mode === 'dark' ? '#1e3a8a' : '#eff6ff', 
-              borderColor: theme.mode === 'dark' ? '#3b82f6' : '#bfdbfe' 
+              backgroundColor: theme.mode === 'dark' ? 'rgba(14, 137, 83, 0.2)' : '#EAF5EB', 
+              borderColor: theme.mode === 'dark' ? theme.brandEmerald : theme.brandLightGreen 
             }, 
             hasVoted && { backgroundColor: theme.chipBg, borderColor: theme.border }
           ]} 
@@ -334,12 +334,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   confirmBtn: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: '#EAF5EB',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#bfdbfe',
+    borderColor: '#9DD1A1',
     marginLeft: 'auto',
   },
   confirmBtnDisabled: {
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
   confirmBtnText: {
     fontSize: 12,
     fontFamily: 'Unbounded-Bold',
-    color: '#2563eb',
+    color: '#0E6B4E',
   },
   confirmBtnTextDisabled: {
     color: '#94a3b8',
@@ -412,12 +412,12 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   ctaButton: {
-    backgroundColor: '#3b82f6',
+    backgroundColor: '#0E8953',
     width: '100%',
     paddingVertical: 16,
     borderRadius: 14,
     alignItems: 'center',
-    shadowColor: '#3b82f6',
+    shadowColor: '#0E8953',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,

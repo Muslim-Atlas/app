@@ -168,7 +168,7 @@ const SuggestEditModal = ({ visible, onClose, mosque, initialData }) => {
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Suggest an Edit</Text>
           <TouchableOpacity onPress={handleSubmit} style={styles.headerBtn}>
-            <Text style={styles.submitText}>Submit</Text>
+            <Text style={[styles.submitText, { color: theme.brandDeepGreen }]}>Submit</Text>
           </TouchableOpacity>
         </View>
 
@@ -188,7 +188,7 @@ const SuggestEditModal = ({ visible, onClose, mosque, initialData }) => {
               <Switch
                 value={formState.hasWomens}
                 onValueChange={() => handleToggle('hasWomens')}
-                trackColor={{ false: '#e2e8f0', true: '#3b82f6' }}
+                trackColor={{ false: '#e2e8f0', true: theme.brandEmerald }}
               />
             </View>
 
@@ -200,7 +200,7 @@ const SuggestEditModal = ({ visible, onClose, mosque, initialData }) => {
               <Switch
                 value={formState.wheelchair}
                 onValueChange={() => handleToggle('wheelchair')}
-                trackColor={{ false: '#e2e8f0', true: '#3b82f6' }}
+                trackColor={{ false: '#e2e8f0', true: theme.brandEmerald }}
               />
             </View>
 
@@ -212,7 +212,7 @@ const SuggestEditModal = ({ visible, onClose, mosque, initialData }) => {
               <Switch
                 value={formState.wudu}
                 onValueChange={() => handleToggle('wudu')}
-                trackColor={{ false: '#e2e8f0', true: '#3b82f6' }}
+                trackColor={{ false: '#e2e8f0', true: theme.brandEmerald }}
               />
             </View>
           </View>
@@ -242,8 +242,8 @@ const SuggestEditModal = ({ visible, onClose, mosque, initialData }) => {
             )}
 
             <TouchableOpacity style={styles.addBtn} onPress={handleAddTime} activeOpacity={0.7}>
-              <Ionicons name="add" size={20} color="#3b82f6" />
-              <Text style={styles.addBtnText}>Add Jamaat Time</Text>
+              <Ionicons name="add" size={20} color={theme.brandEmerald} />
+              <Text style={[styles.addBtnText, { color: theme.brandDeepGreen }]}>Add Jamaat Time</Text>
             </TouchableOpacity>
           </View>
 
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
   },
   submitText: {
     fontSize: 16,
-    color: '#3b82f6',
+    color: '#0E6B4E',
     fontFamily: 'Unbounded-Bold',
     textAlign: 'right',
   },
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
   addBtnText: {
     fontSize: 15,
     fontFamily: 'Unbounded-Bold',
-    color: '#3b82f6',
+    color: '#0E6B4E',
     marginLeft: 6,
   },
 });

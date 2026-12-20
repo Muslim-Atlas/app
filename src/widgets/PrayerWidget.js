@@ -3,7 +3,7 @@ import { FlexWidget, TextWidget, SvgWidget } from 'react-native-android-widget';
 
 // Inline vector SVG map pin icon identical to location-sharp from Ionicons
 const locationPinSvg = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#cbd5e1" width="10" height="10">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#FFFFFF" width="10" height="10">
   <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
 </svg>
 `;
@@ -17,7 +17,7 @@ const sunIconSvg = `
 
 // Inline vector SVG refresh / sync icon
 const refreshIconSvg = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="#bae6fd" width="10" height="10">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="#FFFFFF" width="10" height="10">
   <path d="M464 16c-17.7 0-32 14.3-32 32v67.8C394.8 69.8 335.7 40 272 40 148.3 40 48 140.3 48 264s100.3 224 224 224c107.5 0 196.9-76.3 218.4-177.3 3.7-17.3-7.4-34.3-24.7-38s-34.3 7.4-38 24.7C411.3 379.6 345.8 432 272 432 179.2 432 104 356.8 104 264S179.2 96 272 96c52.4 0 99.4 24.5 130.4 63H352c-17.7 0-32 14.3-32 32s14.3 32 32 32h112c17.7 0 32-14.3 32-32V48c0-17.7-14.3-32-32-32z"/>
 </svg>
 `;
@@ -71,8 +71,8 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
         height: 'match_parent',
         width: 'match_parent',
         backgroundGradient: {
-          from: '#0369a1', // Sky-700
-          to: '#0f172a',   // Slate-900
+          from: '#58805B',
+          to: '#486F4C',
           orientation: 'TL_BR',
         },
         borderRadius: 18,
@@ -111,7 +111,7 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
                 marginLeft: 6,
                 padding: 4,
                 borderRadius: 6,
-                backgroundColor: '#ffffff1a',
+                backgroundColor: 'rgba(11, 46, 32, 0.16)',
                 justifyContent: 'center',
                 alignItems: 'center',
               }}
@@ -131,7 +131,7 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
               text={locationName}
               style={{
                 fontSize: 12,
-                color: '#e2e8f0', // Slate-200
+                color: '#FFFFFF',
                 fontFamily: 'Syne-Bold',
               }}
             />
@@ -140,7 +140,7 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
             text={dateLine}
             style={{
               fontSize: 10,
-              color: '#bae6fd', // Sky-200
+              color: '#FFFFFF',
               marginTop: 3,
             }}
           />
@@ -162,7 +162,7 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
               text={`${nextPrayerName} at ${nextPrayerTimeStr}`}
               style={{
                 fontSize: 10,
-                color: '#bae6fd',
+                color: '#FFFFFF',
                 marginTop: 1,
               }}
             />
@@ -176,7 +176,7 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
               paddingLeft: 6,
               paddingRight: 6,
               borderRadius: 6,
-              backgroundColor: '#ffffff26', // rgba(255,255,255,0.15)
+              backgroundColor: 'rgba(11, 46, 32, 0.16)',
               marginTop: 3,
               flexDirection: 'row',
               alignItems: 'center',
@@ -235,14 +235,20 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
                 flex: 1,
                 marginLeft: 2,
                 marginRight: 2,
-                ...(isCurrent ? { backgroundColor: '#ffffff33' } : {}),
+                ...(isCurrent
+                  ? {
+                      backgroundColor: 'rgba(11, 46, 32, 0.22)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.28)',
+                    }
+                  : {}),
               }}
             >
               <TextWidget
                 text={p.name}
                 style={{
                   fontSize: 11,
-                  color: isCurrent ? '#ffffff' : '#cbd5e1', // White vs Slate-300
+                  color: '#FFFFFF',
                   textAlign: 'center',
                   fontFamily: 'Syne-Bold',
                 }}
@@ -251,7 +257,7 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
                 text={p.time ? p.time.split(' ')[0] : '--:--'}
                 style={{
                   fontSize: 15,
-                  color: isCurrent ? '#ffffff' : '#f0f9ff', // White vs Sky-50
+                  color: '#FFFFFF',
                   textAlign: 'center',
                   fontFamily: 'Unbounded-Bold',
                   marginTop: 2,
