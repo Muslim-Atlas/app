@@ -17,17 +17,10 @@ import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import MosqueExtendedInfoModal from './MosqueExtendedInfoModal';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { formatDuration } from '../utils/formatDuration';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 
-
-// ─── Time diff formatter ───────────────────────────────────────────────────
-function formatTimeDiff(totalMins) {
-  if (totalMins < 60) return `${totalMins} min`;
-  const h = Math.floor(totalMins / 60);
-  const m = totalMins % 60;
-  return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
-}
 
 // ─── Haversine distance (meters) ─────────────────────────────────────
 function haversineDistance(lat1, lon1, lat2, lon2) {
@@ -360,7 +353,7 @@ const MosqueDetailSheet = React.forwardRef(
           {/* ── Next Prayer Notice ── */}
           {activeCategory === 'mosque' && nextPrayer && minsUntilPrayer !== null && (
             <Text style={[styles.nextPrayerNotice, { color: theme.primary }]}>
-              {nextPrayer.name} in {formatTimeDiff(minsUntilPrayer)}
+              {nextPrayer.name} in {formatDuration(minsUntilPrayer)}
             </Text>
           )}
  
@@ -371,7 +364,7 @@ const MosqueDetailSheet = React.forwardRef(
                 <Ionicons name="car-outline" size={15} color="#3B82F6" />
               </View>
               <Text style={[styles.statValue, { color: theme.text }]}>
-                {estimatedTimes?.['driving-traffic'] ? `${estimatedTimes['driving-traffic']} min` : '—'}
+                {estimatedTimes?.['driving-traffic'] ? formatDuration(estimatedTimes['driving-traffic'], { compact: true, maxUnits: 2 }) : '—'}
               </Text>
             </View>
             <View style={[styles.statDivider, { backgroundColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }]} />
@@ -380,7 +373,7 @@ const MosqueDetailSheet = React.forwardRef(
                 <Ionicons name="walk-outline" size={15} color="#F97316" />
               </View>
               <Text style={[styles.statValue, { color: theme.text }]}>
-                {estimatedTimes?.walking ? `${estimatedTimes.walking} min` : '—'}
+                {estimatedTimes?.walking ? formatDuration(estimatedTimes.walking, { compact: true, maxUnits: 2 }) : '—'}
               </Text>
             </View>
             <View style={[styles.statDivider, { backgroundColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }]} />
@@ -389,7 +382,7 @@ const MosqueDetailSheet = React.forwardRef(
                 <Ionicons name="subway-outline" size={15} color="#8B5CF6" />
               </View>
               <Text style={[styles.statValue, { color: theme.text }]}>
-                {estimatedTimes?.transit ? `${estimatedTimes.transit} min` : '—'}
+                {estimatedTimes?.transit ? formatDuration(estimatedTimes.transit, { compact: true, maxUnits: 2 }) : '—'}
               </Text>
             </View>
           </View>

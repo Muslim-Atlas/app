@@ -16,6 +16,7 @@ import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { calculatePrayerTimes } from '../utils/prayerEngine';
+import { formatDuration } from '../utils/formatDuration';
 import { usePrayerSettings } from '../context/PrayerSettingsContext';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -1048,7 +1049,7 @@ export default function MapScreen({ route, navigation }) {
         </View>
 
         <View style={styles.uberMetrics}>
-          <Text style={[styles.uberWalk, { color: theme.text }]}>{walkMins != null ? `${walkMins} min` : '—'}</Text>
+          <Text style={[styles.uberWalk, { color: theme.text }]}>{walkMins != null ? formatDuration(walkMins, { compact: true, maxUnits: 2 }) : '—'}</Text>
           <Text style={[styles.uberDist, { color: theme.subText }]}>{distText}</Text>
         </View>
       </TouchableOpacity>
