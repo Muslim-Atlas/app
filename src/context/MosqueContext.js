@@ -21,8 +21,17 @@ function haversineDistance(lat1, lon1, lat2, lon2) {
 
 export const MosqueProvider = ({ children }) => {
   const [userLocation, setUserLocation] = useState(null);
-  const [searchOrigin, setSearchOrigin] = useState(null);
-  const [searchLocationName, setSearchLocationName] = useState('Current Location');
+  const [userLocationName, setUserLocationName] = useState('Current Location');
+  const [searchOrigin, setSearchOriginState] = useState(null);
+  const [customSearchLocationName, setCustomSearchLocationName] = useState(null);
+  const searchLocationName = customSearchLocationName || userLocationName;
+
+  const setSearchOrigin = useCallback((origin) => {
+    setSearchOriginState(origin);
+    if (origin === null) {
+      setCustomSearchLocationName(null);
+    }
+  }, []);
   const [mosques, setMosques] = useState([]);
   const [halalFood, setHalalFood] = useState([]);
   const [isLocationLoading, setIsLocationLoading] = useState(true);
@@ -553,7 +562,7 @@ export const MosqueProvider = ({ children }) => {
       }
 
       const finalName = localName || 'Current Location';
-      setSearchLocationName(finalName);
+      setUserLocationName(finalName);
       await AsyncStorage.setItem('@cached_location_name', finalName);
       return finalName;
     } catch (e) {
@@ -675,7 +684,7 @@ export const MosqueProvider = ({ children }) => {
           })).catch(console.warn);
 
           if (cached.locationName && displacement < 500) {
-            setSearchLocationName(cached.locationName);
+            setUserLocationName(cached.locationName);
           } else {
             // Geocode fresh location name
             reverseGeocodeCoords(loc.coords.latitude, loc.coords.longitude);
@@ -694,7 +703,7 @@ export const MosqueProvider = ({ children }) => {
             },
             timestamp: cached.location.lastFetchTime || Date.now(),
           });
-          if (cached.locationName) setSearchLocationName(cached.locationName);
+          if (cached.locationName) setUserLocationName(cached.locationName);
         }
 
         if (hasCachedMosques) {
@@ -753,9 +762,10 @@ export const MosqueProvider = ({ children }) => {
   }, [firebaseData]);
 
   const contextValue = useMemo(() => ({
-    userLocation, setUserLocation, 
+    userLocation, setUserLocation,
+    userLocationName,
     searchOrigin, setSearchOrigin,
-    searchLocationName, setSearchLocationName,
+    searchLocationName, setSearchLocationName: setCustomSearchLocationName,
     mosques, setMosques, 
     halalFood, setHalalFood,
     isLoading: isLocationLoading, // backward-compat alias
@@ -769,7 +779,7 @@ export const MosqueProvider = ({ children }) => {
     fetchPlaceFromFirebase, getCrowdsourcedData,
     searchHalalFood,
   }), [
-    userLocation, searchOrigin, searchLocationName,
+    userLocation, userLocationName, searchOrigin, setSearchOrigin, searchLocationName,
     mosques, halalFood, isLocationLoading, isPlacesLoading,
     isRefreshing, error, fetchCount, firebaseData,
     searchArea, loadMoreMosques, forceRefreshData,
