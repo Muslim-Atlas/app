@@ -480,12 +480,15 @@ export default function MapScreen({ route, navigation }) {
     }
   }, [location, searchOrigin, mosques.length, halalFood.length, activeCategory, searchArea, searchHalalFood]);
 
+  const cameraOriginLatitude = searchOrigin?.coords?.latitude ?? location?.coords?.latitude;
+  const cameraOriginLongitude = searchOrigin?.coords?.longitude ?? location?.coords?.longitude;
+
   // Auto-fit camera bounds to frame active origin + nearest visible pin(s)
   // on initial load, origin change, and category switch with safe top/bottom padding.
   useEffect(() => {
     if (isPreviewingRoute || selectedMosque || !cameraRef.current || !displayData || displayData.length === 0) return;
 
-    const origin = searchOrigin?.coords || location?.coords;
+    const origin = { latitude: cameraOriginLatitude, longitude: cameraOriginLongitude };
     if (!origin) return;
 
     const cameraConfig = computeDiscoveryCameraFit(origin, displayData, {
@@ -498,7 +501,7 @@ export default function MapScreen({ route, navigation }) {
     if (!cameraConfig) return;
 
     cameraRef.current.setCamera(cameraConfig);
-  }, [activeCategory, displayData, searchOrigin ? searchOrigin.coords?.latitude : location?.coords?.latitude, searchOrigin ? searchOrigin.coords?.longitude : location?.coords?.longitude, isPreviewingRoute, selectedMosque?.id]);
+  }, [activeCategory, displayData, cameraOriginLatitude, cameraOriginLongitude, isPreviewingRoute, selectedMosque]);
 
   // Compute Next Prayer for the explicitly selected Mosque
   useEffect(() => {

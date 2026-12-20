@@ -224,7 +224,7 @@ export const MosqueProvider = ({ children }) => {
           signal: controller.signal,
         });
         data = await response.json();
-        if (!response.ok || data?.error || !Array.isArray(data?.places)) {
+        if (response.ok === false || data?.error || !Array.isArray(data?.places)) {
           throw new Error(data?.error?.message || 'Mosque discovery request failed');
         }
       } finally {
@@ -263,7 +263,7 @@ export const MosqueProvider = ({ children }) => {
             signal: fallbackController.signal,
           });
           const fallbackData = await fallbackRes.json().catch(() => ({}));
-          if (!fallbackRes.ok || fallbackData?.error || !Array.isArray(fallbackData?.places)) {
+          if (fallbackRes.ok === false || fallbackData?.error || !Array.isArray(fallbackData?.places)) {
             throw new Error(fallbackData?.error?.message || 'Mosque fallback request failed');
           }
           const fallbackCandidates = enrichAndSortPlaces(
@@ -417,7 +417,7 @@ export const MosqueProvider = ({ children }) => {
           res1.json().catch(() => ({})),
           res2.json().catch(() => ({})),
         ]);
-        if (!res1.ok || !res2.ok || data1?.error || data2?.error || !Array.isArray(data1?.places) || !Array.isArray(data2?.places)) {
+        if (res1.ok === false || res2.ok === false || data1?.error || data2?.error || !Array.isArray(data1?.places) || !Array.isArray(data2?.places)) {
           throw new Error('Halal food discovery request failed');
         }
       } finally {
@@ -453,7 +453,7 @@ export const MosqueProvider = ({ children }) => {
             signal: fallbackController.signal,
           });
           const fallbackData = await fallbackRes.json().catch(() => ({}));
-          if (!fallbackRes.ok || fallbackData?.error || !Array.isArray(fallbackData?.places)) {
+          if (fallbackRes.ok === false || fallbackData?.error || !Array.isArray(fallbackData?.places)) {
             throw new Error(fallbackData?.error?.message || 'Halal food fallback request failed');
           }
           const fallbackCandidates = enrichAndSortPlaces(
