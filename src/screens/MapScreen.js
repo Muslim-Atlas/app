@@ -3,20 +3,18 @@ import React, {
 } from 'react';
 import {
   StyleSheet, View, Text, ActivityIndicator, Linking, TouchableOpacity,
-  FlatList, Image, RefreshControl
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Mapbox from '@rnmapbox/maps';
 import * as Location from 'expo-location';
 import { MosqueContext } from '../context/MosqueContext';
 import MosqueDetailSheet from '../components/MosqueDetailSheet';
+import PlacesListBottomSheet from '../components/PlacesListBottomSheet';
 import RoutePreviewOverlay from '../components/RoutePreviewOverlay';
 import LocationSearchModal from '../components/LocationSearchModal';
 import { useTheme } from '../context/ThemeContext';
-import { usePreferences } from '../context/PreferencesContext';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { calculatePrayerTimes } from '../utils/prayerEngine';
-import { formatDuration } from '../utils/formatDuration';
 import { usePrayerSettings } from '../context/PrayerSettingsContext';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -102,7 +100,6 @@ export default function MapScreen({ route, navigation }) {
   } = React.useContext(MosqueContext);
 
   const { theme } = useTheme();
-  const { formatDistance } = usePreferences();
   const { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule } = usePrayerSettings();
 
   const [searchModalVisible, setSearchModalVisible] = useState(false);
@@ -115,18 +112,13 @@ export default function MapScreen({ route, navigation }) {
   const [navDestination, setNavDestination] = useState(null);
   const [fetchingRoute, setFetchingRoute] = useState(false);
 
-  // View Mode ('map' | 'list')
-  const [viewMode, setViewMode] = useState(route?.params?.viewMode || 'map');
   const [activeCategory, setActiveCategory] = useState(route?.params?.activeCategory || 'mosque'); // 'mosque' | 'food'
 
   useEffect(() => {
-    if (route?.params?.viewMode) {
-      setViewMode(route.params.viewMode);
-    }
     if (route?.params?.activeCategory) {
       setActiveCategory(route.params.activeCategory);
     }
-  }, [route?.params?.viewMode, route?.params?.activeCategory]);
+  }, [route?.params?.activeCategory]);
 
   const [isPreviewingRoute, setIsPreviewingRoute] = useState(false);
   const [selectedTransportMode, setSelectedTransportMode] = useState('walking');
@@ -139,8 +131,6 @@ export default function MapScreen({ route, navigation }) {
   const [walkRouteGeoJSON, setWalkRouteGeoJSON] = useState(null);
   const [pendingWalkMosque, setPendingWalkMosque] = useState(null); // mosque to walk to after parking drive
   const [followUser, setFollowUser] = useState(true);
-  const [listStartLocation, setListStartLocation] = useState(null);
-  const [isStartLocationSearch, setIsStartLocationSearch] = useState(false);
 
   // ── Search Area State ──
   const [showSearchButton, setShowSearchButton] = useState(false);
@@ -161,6 +151,7 @@ export default function MapScreen({ route, navigation }) {
 
   // ── Refs ──
   const bottomSheetRef = useRef(null);
+  const listSheetRef = useRef(null);
   const cameraRef = useRef(null);
   const mapRef = useRef(null);
   const currentMapCenter = useRef(null);
@@ -178,38 +169,17 @@ export default function MapScreen({ route, navigation }) {
   useEffect(() => { isPreviewingRef.current = isPreviewingRoute; }, [isPreviewingRoute]);
   useEffect(() => { isNavigatingRef.current = isNavigating; }, [isNavigating]);
 
-  // ── Sorted Mosques / Halal Food & displayData (Hoisted before useMemo / effects) ──
-  const sortedMosques = useMemo(() => {
-    if (!listStartLocation) return mosques || [];
-    return [...(mosques || [])].map(m => {
-      const pLat = m.location?.latitude || m.geometry?.location?.lat;
-      const pLng = m.location?.longitude || m.geometry?.location?.lng;
-      if (!pLat || !pLng) return m;
-      const distMeters = haversineDistance(
-        listStartLocation.coords.latitude,
-        listStartLocation.coords.longitude,
-        pLat, pLng
-      );
-      return { ...m, distMeters };
-    }).sort((a, b) => a.distMeters - b.distMeters);
-  }, [mosques, listStartLocation]);
+  // ── Display Data ──
+  const displayData = activeCategory === 'mosque' ? (mosques || []) : (halalFood || []);
 
-  const sortedFood = useMemo(() => {
-    if (!listStartLocation) return halalFood || [];
-    return [...(halalFood || [])].map(f => {
-      const pLat = f.location?.latitude || f.geometry?.location?.lat;
-      const pLng = f.location?.longitude || f.geometry?.location?.lng;
-      if (!pLat || !pLng) return f;
-      const distMeters = haversineDistance(
-        listStartLocation.coords.latitude,
-        listStartLocation.coords.longitude,
-        pLat, pLng
-      );
-      return { ...f, distMeters };
-    }).sort((a, b) => a.distMeters - b.distMeters);
-  }, [halalFood, listStartLocation]);
-
-  const displayData = activeCategory === 'mosque' ? sortedMosques : sortedFood;
+  // ── Expand List Sheet when arriving from Home CTAs ──
+  useEffect(() => {
+    if (!route?.params?.expandListSheet) return;
+    navigation?.setParams?.({ expandListSheet: undefined });
+    if (!selectedMosque && !isPreviewingRef.current && !isNavigatingRef.current) {
+      listSheetRef.current?.snapToIndex(2);
+    }
+  }, [route?.params?.expandListSheet, selectedMosque, navigation]);
 
   const mapStyleUrl = theme.mode === 'dark' 
     ? Mapbox.StyleURL.Dark 
@@ -218,22 +188,6 @@ export default function MapScreen({ route, navigation }) {
   // ── Search Handlers ──
   const handleSelectLocation = async ({ placeId, text, isMosque }) => {
     setSearchModalVisible(false);
-    
-    if (isStartLocationSearch) {
-      setIsStartLocationSearch(false);
-      if (isMosque) {
-        const mosque = await fetchSingleMosque(placeId);
-        if (mosque) {
-          setListStartLocation({ coords: { latitude: mosque.location.latitude, longitude: mosque.location.longitude }, name: text });
-        }
-      } else {
-        const loc = await geocodePlace(placeId);
-        if (loc) {
-          setListStartLocation({ coords: { latitude: loc.latitude, longitude: loc.longitude }, name: text });
-        }
-      }
-      return;
-    }
 
     if (isMosque) {
       const mosque = await fetchSingleMosque(placeId);
@@ -599,7 +553,7 @@ export default function MapScreen({ route, navigation }) {
         animationMode: 'easeTo',
       });
     }
-  }, [activeCategory, displayData, isPreviewingRoute, selectedMosque?.id, viewMode]);
+  }, [activeCategory, displayData, isPreviewingRoute, selectedMosque?.id]);
 
   // Compute Next Prayer for the explicitly selected Mosque
   useEffect(() => {
@@ -784,9 +738,9 @@ export default function MapScreen({ route, navigation }) {
     if (!selectedMosque || isPreviewingRoute || isPreviewingRef.current || isNavigating || isNavigatingRef.current) return;
 
     pendingSheetOpenRef.current = false;
-    const targetIndex = viewMode === 'list' ? 3 : 1;
-    bottomSheetRef.current?.snapToIndex(targetIndex);
-  }, [selectedMosque, sheetRequestId, isPreviewingRoute, isNavigating, viewMode]);
+    listSheetRef.current?.close();
+    bottomSheetRef.current?.snapToIndex(1);
+  }, [selectedMosque, sheetRequestId, isPreviewingRoute, isNavigating]);
 
   // ── Auto-open Deeplinked Place ─────────────────────────────────────────────
   useEffect(() => {
@@ -809,6 +763,7 @@ export default function MapScreen({ route, navigation }) {
            isPreviewingRef.current = true;
            setSelectedMosque(displayData[index]);
            setIsPreviewingRoute(true);
+           listSheetRef.current?.close();
            bottomSheetRef.current?.close();
         } else {
            // Normal open-sheet mode
@@ -848,6 +803,7 @@ export default function MapScreen({ route, navigation }) {
       }
       setSelectedMosque(null);
       if (!searchOrigin) setFollowUser(true);
+      listSheetRef.current?.snapToIndex(0);
       
       // Auto-fetch surrounding places if we only have 1 (from a specific place search)
       if (displayData.length === 1 && searchOrigin) {
@@ -870,6 +826,7 @@ export default function MapScreen({ route, navigation }) {
     isPreviewingRef.current = true;
     setIsPreviewingRoute(true);
     setSelectedTransportMode('walking');
+    listSheetRef.current?.close();
     bottomSheetRef.current?.close();
     fetchRouteForMode('walking', selectedMosque, getOriginLoc());
   }, [selectedMosque, getOriginLoc, fetchRouteForMode]);
@@ -918,6 +875,7 @@ export default function MapScreen({ route, navigation }) {
       setPendingWalkMosque(null);
     }
     isNavigatingRef.current = true;
+    listSheetRef.current?.close();
     setNavDestination({ latitude: dLat, longitude: dLng });
     setNavRouteProfile(transportMode === 'walking' ? 'walking' : 'driving-traffic');
     setIsNavigationLoading(true);
@@ -982,8 +940,10 @@ export default function MapScreen({ route, navigation }) {
         setSelectedTransportMode('walking');
         fetchRouteForMode('walking', mosque, location);
       }, 400);
+    } else if (!selectedMosque) {
+      listSheetRef.current?.snapToIndex(0);
     }
-  }, [pendingWalkMosque, location, fetchRouteForMode]);
+  }, [pendingWalkMosque, selectedMosque, location, fetchRouteForMode]);
 
 
 
@@ -1011,53 +971,6 @@ export default function MapScreen({ route, navigation }) {
     );
   }
 
-  // Helper to render the Mosque FlatList cards
-  const renderMosqueCard = ({ item }) => {
-    const distMeters = item.distMeters;
-    const distText = formatDistance(distMeters);
-    const walkMins = (distMeters && !isNaN(distMeters)) ? Math.round(distMeters / 80) : null;
-    let photoUrl = null;
-    if (item.photos?.[0]?.name) {
-      photoUrl = `https://places.googleapis.com/v1/${item.photos[0].name}/media?maxWidthPx=200&key=${process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY}`;
-    } else if (item.photos?.[0]?.photo_reference) {
-      photoUrl = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=200&photo_reference=${item.photos[0].photo_reference}&key=${process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY}`;
-    }
-
-    return (
-      <TouchableOpacity
-        style={[styles.uberCard, { backgroundColor: theme.card, borderBottomColor: theme.border }]}
-        onPress={() => openPlaceSheet(item)}
-        activeOpacity={0.7}
-      >
-        {photoUrl ? (
-          <Image source={{ uri: photoUrl }} style={styles.uberImage} />
-        ) : (
-          <View style={[styles.uberImagePlaceholder, { backgroundColor: theme.chipBg }]}>
-            <MaterialCommunityIcons name={activeCategory === 'food' ? 'silverware-fork-knife' : 'mosque'} size={24} color={theme.text} />
-          </View>
-        )}
-
-        <View style={styles.uberInfo}>
-          <Text style={[styles.uberName, { color: theme.text }]} numberOfLines={1}>{item.displayName?.text || item.name}</Text>
-          <Text style={{ fontSize: 13, color: theme.primary, marginTop: 2, fontFamily: 'Syne-Bold' }}>
-            <Ionicons name='star' size={14} color='#fbc02d' /> {item.rating ? item.rating.toFixed(1) : 'New'}
-          </Text>
-          {item.formattedAddress && (
-            <Text style={{ fontSize: 13, color: theme.subText, marginTop: 4, lineHeight: 18 }} numberOfLines={1}>{item.formattedAddress}</Text>
-          )}
-          {item.regularOpeningHours?.openNow === false && (
-            <Text style={styles.uberClosedText}>Closed</Text>
-          )}
-        </View>
-
-        <View style={styles.uberMetrics}>
-          <Text style={[styles.uberWalk, { color: theme.text }]}>{walkMins != null ? formatDuration(walkMins, { compact: true, maxUnits: 2 }) : '—'}</Text>
-          <Text style={[styles.uberDist, { color: theme.subText }]}>{distText}</Text>
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <LocationSearchModal 
@@ -1068,7 +981,7 @@ export default function MapScreen({ route, navigation }) {
 
       {/* ── Top Controls: Location Search Pill & Category Toggle ── */}
       {!isNavigating && !isPreviewingRoute && (
-        <View style={[styles.topControlsContainer, { top: insets.top + (viewMode === 'list' ? 10 : 16) }]} pointerEvents="box-none">
+        <View style={[styles.topControlsContainer, { top: insets.top + 16 }]} pointerEvents="box-none">
           {/* Location Search Pill with Liquid Glass styling */}
           <TouchableOpacity 
             style={[
@@ -1129,7 +1042,7 @@ export default function MapScreen({ route, navigation }) {
 
       {/* ── MAIN VIEW: MAP ── */}
       {!isNavigating && (
-        <View style={viewMode === 'map' ? { flex: 1 } : { display: 'none' }}>
+        <View style={styles.map}>
           <Mapbox.MapView
             ref={mapRef}
             style={styles.map}
@@ -1273,110 +1186,8 @@ export default function MapScreen({ route, navigation }) {
         />
       )}
 
-      {/* ── CONDITIONAL MAIN VIEW: LIST ── */}
-      {!isNavigating && viewMode === 'list' && (
-        <View style={[styles.listContainer, { backgroundColor: theme.background }]}>
-          <View style={[styles.listHeader, { paddingTop: insets.top + (showSearchButton ? 55 : 45), backgroundColor: theme.background, borderBottomColor: theme.border }]}>
-            <View>
-              <Text style={[styles.listHeaderTitle, { color: theme.text }]}>
-                {activeCategory === 'food' ? 'Nearby Halal Food' : 'Nearby Mosques'}
-              </Text>
-              <TouchableOpacity 
-                style={[styles.listHeaderLocationPill, { backgroundColor: theme.chipBg, borderColor: theme.border }]}
-                onPress={() => { setIsStartLocationSearch(true); setSearchModalVisible(true); }}
-                activeOpacity={0.7}
-              >
-                <Ionicons name='location-sharp' size={18} color={theme.primary} />
-                <Text style={[styles.listHeaderLocationText, { color: theme.text }]} numberOfLines={1}>
-                  <Text style={{color: theme.subText, fontFamily: 'Syne-Bold'}}>Start: </Text>
-                  {listStartLocation?.name || 'Your Location'}
-                </Text>
-                <Text style={[styles.listHeaderLocationChevron, { color: theme.subText }]}>⌄</Text>
-              </TouchableOpacity>
-            </View>
-            {showSearchButton && (
-              <TouchableOpacity
-                style={styles.listHeaderSearchButton}
-                onPress={handleSearchThisArea}
-                activeOpacity={0.85}
-              >
-                {searching
-                  ? <ActivityIndicator size="small" color="#fff" />
-                  : <Text style={styles.listHeaderSearchButtonText}>Search Area</Text>}
-              </TouchableOpacity>
-            )}
-          </View>
-          <FlatList
-            data={displayData}
-            keyExtractor={(item) => item.id}
-            renderItem={renderMosqueCard}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={forceRefreshData}
-                tintColor="#059669"
-                colors={['#059669']}
-              />
-            }
-            ListEmptyComponent={() => (
-              <View style={styles.listEmptyContainer}>
-                {isPlacesLoading ? (
-                  <>
-                    <ActivityIndicator size="large" color={theme.primary || '#059669'} />
-                    <Text style={[styles.listEmptyTitle, { color: theme.text, marginTop: 14 }]}>
-                      Searching for nearby {activeCategory === 'food' ? 'halal eateries' : 'mosques'}…
-                    </Text>
-                  </>
-                ) : (
-                  <>
-                    <Ionicons name="location-outline" size={48} color={theme.subText} style={{ marginBottom: 12 }} />
-                    <Text style={[styles.listEmptyTitle, { color: theme.text }]}>
-                      No {activeCategory === 'food' ? 'halal food' : 'mosques'} found nearby
-                    </Text>
-                    <Text style={[styles.listEmptySubtitle, { color: theme.subText }]}>
-                      Try searching with a wider radius or exploring another location.
-                    </Text>
-                    <TouchableOpacity
-                      style={[styles.widerSearchBtn, { backgroundColor: theme.primary || '#059669' }]}
-                      onPress={handleSearchWiderArea}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="scan-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-                      <Text style={styles.widerSearchBtnText}>Search Wider Area (30 km)</Text>
-                    </TouchableOpacity>
-                  </>
-                )}
-              </View>
-            )}
-            ListFooterComponent={() => {
-              if (activeCategory === 'food') return null;
-              if (fetchCount >= 20) return null;
-              if (displayData.length === 0) return null;
-              return (
-                <View style={styles.loadMoreContainer}>
-                  <TouchableOpacity
-                    style={styles.loadMoreButton}
-                    onPress={loadMoreMosques}
-                    disabled={isPlacesLoading}
-                    activeOpacity={0.7}
-                  >
-                    {isPlacesLoading ? (
-                      <ActivityIndicator size="small" color="#059669" />
-                    ) : (
-                      <Text style={styles.loadMoreButtonText}>Load More Mosques</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              );
-            }}
-          />
-        </View>
-      )}
-
       {/* ── Places Loading indicator for Map View ──── */}
-      {isPlacesLoading && !isPreviewingRoute && viewMode === 'map' && !searching && (
+      {isPlacesLoading && !isPreviewingRoute && !searching && (
         <View style={[
           styles.mapFloatingStatusPill, 
           { 
@@ -1394,7 +1205,7 @@ export default function MapScreen({ route, navigation }) {
       )}
 
       {/* ── No Results banner on Map ──── */}
-      {!isPlacesLoading && displayData.length === 0 && !isPreviewingRoute && viewMode === 'map' && !showSearchButton && (
+      {!isPlacesLoading && displayData.length === 0 && !isPreviewingRoute && !showSearchButton && (
         <View style={[
           styles.mapFloatingStatusPill, 
           { 
@@ -1418,7 +1229,7 @@ export default function MapScreen({ route, navigation }) {
       )}
 
       {/* ── "Search this area" floating button for Map View ──── */}
-      {showSearchButton && !isPreviewingRoute && viewMode === 'map' && (
+      {showSearchButton && !isPreviewingRoute && (
         <TouchableOpacity
           style={[styles.searchButton, { top: insets.top + 76 }]}
           onPress={handleSearchThisArea}
@@ -1430,39 +1241,26 @@ export default function MapScreen({ route, navigation }) {
         </TouchableOpacity>
       )}
 
-      {/* ── View Mode Toggle with Liquid Glass styling ── */}
-      {!isNavigating && !isPreviewingRoute && (
-        <View style={[styles.togglePillContainer, { bottom: insets.bottom + 30 }]} pointerEvents="box-none">
-          <View style={[
-            styles.togglePill, 
-            { 
-              backgroundColor: theme.mode === 'dark' ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.88)',
-              borderColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.15)' : 'rgba(255, 255, 255, 0.65)',
-              borderWidth: 1,
-              shadowColor: theme.mode === 'dark' ? '#000' : '#475569',
-            }
-          ]}>
-            <TouchableOpacity
-              style={[styles.toggleSegment, viewMode === 'map' && [styles.toggleSegmentActive, { backgroundColor: theme.tint }]]}
-              onPress={() => setViewMode('map')}
-              activeOpacity={0.8}
-            >
-              <Ionicons name='map-outline' size={20} color={viewMode === 'map' ? '#fff' : theme.text} style={[styles.toggleSegmentIcon, viewMode === 'map' && styles.toggleSegmentIconActive]} />
-            </TouchableOpacity>
-            
-            <TouchableOpacity
-              style={[styles.toggleSegment, viewMode === 'list' && [styles.toggleSegmentActive, { backgroundColor: theme.tint }]]}
-              onPress={() => setViewMode('list')}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="list-outline" size={20} color={viewMode === 'list' ? '#fff' : theme.text} style={[styles.toggleSegmentIcon, viewMode === 'list' && styles.toggleSegmentIconActive]} />
-            </TouchableOpacity>
-          </View>
+      {/* ── Bottom Sheets — siblings to map, elevated above Android Mapbox layer ─
+          elevation + zIndex force Android to draw these above the native map.   */}
+      {!isPreviewingRoute && !isNavigating && (
+        <View style={styles.listSheetContainer} pointerEvents="box-none">
+          <PlacesListBottomSheet
+            ref={listSheetRef}
+            places={displayData}
+            activeCategory={activeCategory}
+            isLoading={isPlacesLoading}
+            isRefreshing={isRefreshing}
+            onRefresh={forceRefreshData}
+            onSelectPlace={openPlaceSheet}
+            onSearchWiderArea={handleSearchWiderArea}
+            onLoadMore={loadMoreMosques}
+            fetchCount={fetchCount}
+            initialIndex={selectedMosque ? -1 : 0}
+          />
         </View>
       )}
 
-      {/* ── Bottom Sheet — sibling to map, elevated above Android Mapbox layer ─
-          elevation + zIndex force Android to draw this above the native map.   */}
       {!isPreviewingRoute && (
         <View style={styles.sheetContainer} pointerEvents="box-none">
           <MosqueDetailSheet
@@ -1480,7 +1278,6 @@ export default function MapScreen({ route, navigation }) {
             onClose={handleCloseSheet}
             onStartNavigating={handleOpenPreview}
             onChange={handleSheetChange}
-            setViewMode={setViewMode}
           />
         </View>
       )}
@@ -1598,28 +1395,6 @@ const styles = StyleSheet.create({
     height: '100%',
   },
 
-  // View Toggle Segmented Pill
-  togglePillContainer: {
-    position: 'absolute',
-    alignSelf: 'center',
-    zIndex: 99,
-  },
-  togglePill: {
-    flexDirection: 'row',
-    borderRadius: 30,
-    padding: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    elevation: 6,
-  },
-  toggleSegment: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 24,
-    backgroundColor: 'transparent',
-  },
   toggleSegmentActive: {
     backgroundColor: '#0F172A', // Slate 900 for dark mode premium feel
   },
@@ -1631,146 +1406,12 @@ const styles = StyleSheet.create({
     opacity: 1.0,
   },
 
-  // List View Styles
-  listContainer: {
-    flex: 1,
-    backgroundColor: '#F8FAFC', // Very light grey/blue
+  // Bottom Sheet wrappers — elevated above Android map layer
+  listSheetContainer: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 998,
+    elevation: 9,
   },
-  listHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    backgroundColor: '#fff',
-  },
-  listHeaderTitle: {
-    fontSize: 22,
-    fontFamily: 'Unbounded-Bold',
-    color: '#0F172A',
-  },
-  listHeaderLocationPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9', // Slate 100
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    marginTop: 8,
-    alignSelf: 'flex-start',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  listHeaderLocationIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  listHeaderLocationText: {
-    fontSize: 13,
-    color: '#0F172A',
-    fontFamily: 'Syne-Bold',
-    maxWidth: 200,
-  },
-  listHeaderLocationChevron: {
-    fontSize: 14,
-    color: '#64748B',
-    marginLeft: 6,
-    fontWeight: '700',
-    marginTop: -2,
-  },
-  listHeaderSearchButton: {
-    backgroundColor: '#059669',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  listHeaderSearchButtonText: {
-    color: '#fff',
-    fontSize: 13,
-    fontFamily: 'Unbounded-Bold',
-  },
-  listContent: {
-    paddingBottom: 120, // space for toggle button
-  },
-
-  loadMoreContainer: {
-    paddingVertical: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 40,
-  },
-  loadMoreButton: {
-    backgroundColor: '#D1FAE5', // Emerald Light
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  loadMoreButtonText: {
-    color: '#059669', // Emerald Dark
-    fontFamily: 'Unbounded-Bold',
-    fontSize: 14,
-  },
-  uberCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-  },
-  uberImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 8,
-    backgroundColor: '#E2E8F0',
-  },
-  uberImagePlaceholder: {
-    width: 60,
-    height: 60,
-    borderRadius: 8,
-    backgroundColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  uberInfo: {
-    flex: 1,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-  },
-  uberName: {
-    fontSize: 17,
-    fontFamily: 'Unbounded-Bold',
-    color: '#0F172A',
-    letterSpacing: -0.3,
-  },
-  uberClosedText: {
-    fontSize: 12,
-    fontFamily: 'Syne-Bold',
-    color: '#E11D48', // rose-600
-    marginTop: 2,
-    textTransform: 'uppercase',
-  },
-  uberMetrics: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  uberWalk: {
-    fontSize: 16,
-    fontFamily: 'Unbounded-Bold',
-    color: '#059669', // emerald
-    fontVariant: ['tabular-nums'],
-  },
-  uberDist: {
-    fontSize: 13,
-    fontFamily: 'Syne-Bold',
-    color: '#64748B', // slate grey
-    marginTop: 2,
-    fontVariant: ['tabular-nums'],
-  },
-  // Bottom Sheet wrapper — elevated above Android map layer
   sheetContainer: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 999,
@@ -1853,42 +1494,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 2, borderBottomRightRadius: 2, elevation: 2,
   },
 
-  listEmptyContainer: {
-    paddingVertical: 60,
-    paddingHorizontal: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  listEmptyTitle: {
-    fontSize: 18,
-    fontFamily: 'Unbounded-Bold',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  listEmptySubtitle: {
-    fontSize: 14,
-    textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 20,
-  },
-  widerSearchBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 24,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-  },
-  widerSearchBtnText: {
-    color: '#ffffff',
-    fontFamily: 'Unbounded-Bold',
-    fontSize: 13,
-  },
   mapFloatingStatusPill: {
     position: 'absolute',
     alignSelf: 'center',

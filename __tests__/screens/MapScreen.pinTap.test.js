@@ -6,8 +6,11 @@ import { MosqueContext } from '../../src/context/MosqueContext';
 const mockSetCamera = jest.fn();
 const mockSnapToIndex = jest.fn();
 const mockSheetClose = jest.fn();
+const mockListSnapToIndex = jest.fn();
+const mockListSheetClose = jest.fn();
 
 let mockLatestSheetProps = null;
+let mockLatestListSheetProps = null;
 let mockLatestRoutePreviewProps = null;
 let mockLatestShapeSourceProps = {};
 let mockRenderedShapeSourceChildren = {};
@@ -130,6 +133,21 @@ jest.mock('../../src/components/MosqueDetailSheet', () => {
   });
   MockSheet.displayName = 'MockMosqueDetailSheet';
   return MockSheet;
+});
+
+jest.mock('../../src/components/PlacesListBottomSheet', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const MockListSheet = React.forwardRef((props, ref) => {
+    mockLatestListSheetProps = props;
+    React.useImperativeHandle(ref, () => ({
+      snapToIndex: mockListSnapToIndex,
+      close: mockListSheetClose,
+    }));
+    return React.createElement(View, { testID: 'mock-list-sheet' });
+  });
+  MockListSheet.displayName = 'MockPlacesListBottomSheet';
+  return MockListSheet;
 });
 
 jest.mock('../../src/components/RoutePreviewOverlay', () => {
@@ -286,6 +304,7 @@ describe('MapScreen native ShapeSource pin taps (MA-8)', () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     mockLatestSheetProps = null;
+    mockLatestListSheetProps = null;
     mockLatestRoutePreviewProps = null;
     mockLatestShapeSourceProps = {};
     mockRenderedShapeSourceChildren = {};
@@ -505,7 +524,29 @@ describe('MapScreen native ShapeSource pin taps (MA-8)', () => {
     };
 
     expect(closestPointerEvents(getByTestId('mock-detail-sheet'))).toBe('box-none');
+    expect(closestPointerEvents(getByTestId('mock-list-sheet'))).toBe('box-none');
     expect(closestPointerEvents(getByTestId('ionicon-location-sharp'))).toBe('box-none');
-    expect(closestPointerEvents(getByTestId('ionicon-map-outline'))).toBe('box-none');
+  });
+
+  it('coordinates list sheet with detail sheet and expands when expandListSheet param is passed', () => {
+    const { navigation } = renderMapScreen({}, { expandListSheet: true });
+    expect(mockListSnapToIndex).toHaveBeenCalledWith(2);
+    expect(navigation.setParams).toHaveBeenCalledWith({ expandListSheet: undefined });
+
+    mockListSheetClose.mockClear();
+    mockListSnapToIndex.mockClear();
+
+    // Opening a place hides the list sheet
+    act(() => {
+      mockLatestListSheetProps.onSelectPlace(MOSQUE_A);
+    });
+    expect(mockListSheetClose).toHaveBeenCalledTimes(1);
+
+    // Closing the detail sheet restores the list sheet to collapsed peek (index 0)
+    act(() => {
+      mockLatestSheetProps.onClose();
+      mockLatestSheetProps.onChange(-1);
+    });
+    expect(mockListSnapToIndex).toHaveBeenCalledWith(0);
   });
 });

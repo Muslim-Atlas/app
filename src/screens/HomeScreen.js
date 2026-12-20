@@ -590,7 +590,7 @@ export default function HomeScreen({ navigation }) {
           <TouchableOpacity 
             activeOpacity={0.9}
             style={[styles.primaryCardContainer, primaryShadow]}
-            onPress={() => navigation.navigate('Map', { viewMode: 'list', activeCategory: 'mosque' })}
+            onPress={() => navigation.navigate('Map', { expandListSheet: true, activeCategory: 'mosque' })}
           >
             <LinearGradient
               colors={['#059669', '#0F766E']}
@@ -620,7 +620,7 @@ export default function HomeScreen({ navigation }) {
           <TouchableOpacity 
             activeOpacity={0.9}
             style={[styles.primaryCardContainer, primaryShadow]}
-            onPress={() => navigation.navigate('Map', { viewMode: 'list', activeCategory: 'food' })}
+            onPress={() => navigation.navigate('Map', { expandListSheet: true, activeCategory: 'food' })}
           >
             <LinearGradient
               colors={['#EA580C', '#C2410C']}
