@@ -327,6 +327,8 @@ export default function MapScreen({ route, navigation }) {
         return;
       }
       const normalizedId = String(placeId);
+      const isSelected = selectedPlaceId != null && normalizedId === String(selectedPlaceId);
+      const baseIcon = activeCategory === 'food' ? 'food-pin' : 'mosque-pin';
       features.push({
         type: 'Feature',
         geometry: {
@@ -337,8 +339,8 @@ export default function MapScreen({ route, navigation }) {
           id: normalizedId,
           placeId: normalizedId,
           category: activeCategory,
-          isSelected: selectedPlaceId != null && normalizedId === String(selectedPlaceId),
-          iconName: activeCategory === 'food' ? 'food-pin-icon' : 'mosque-pin-icon',
+          isSelected,
+          iconName: isSelected ? `${baseIcon}-selected` : baseIcon,
         },
       });
     });
@@ -1152,14 +1154,34 @@ export default function MapScreen({ route, navigation }) {
             <Mapbox.UserLocation visible={true} />
 
             <Mapbox.Images>
-              <Mapbox.Image name="mosque-pin-icon">
-                <View style={styles.nativePinIcon} collapsable={false}>
-                  <MaterialCommunityIcons name="mosque" size={18} color="#fff" />
+              <Mapbox.Image name="mosque-pin">
+                <View style={styles.nativePinSprite} collapsable={false}>
+                  <View style={[styles.nativePinCircle, styles.nativePinCircleMosque]}>
+                    <MaterialCommunityIcons name="mosque" size={19} color="#fff" />
+                  </View>
                 </View>
               </Mapbox.Image>
-              <Mapbox.Image name="food-pin-icon">
-                <View style={styles.nativePinIcon} collapsable={false}>
-                  <MaterialCommunityIcons name="silverware-fork-knife" size={18} color="#fff" />
+              <Mapbox.Image name="mosque-pin-selected">
+                <View style={styles.nativePinSpriteSelected} collapsable={false}>
+                  <View style={[styles.nativePinHalo, styles.nativePinHaloMosque]} />
+                  <View style={[styles.nativePinCircleSelected, styles.nativePinCircleMosque]}>
+                    <MaterialCommunityIcons name="mosque" size={23} color="#fff" />
+                  </View>
+                </View>
+              </Mapbox.Image>
+              <Mapbox.Image name="food-pin">
+                <View style={styles.nativePinSprite} collapsable={false}>
+                  <View style={[styles.nativePinCircle, styles.nativePinCircleFood]}>
+                    <MaterialCommunityIcons name="silverware-fork-knife" size={19} color="#fff" />
+                  </View>
+                </View>
+              </Mapbox.Image>
+              <Mapbox.Image name="food-pin-selected">
+                <View style={styles.nativePinSpriteSelected} collapsable={false}>
+                  <View style={[styles.nativePinHalo, styles.nativePinHaloFood]} />
+                  <View style={[styles.nativePinCircleSelected, styles.nativePinCircleFood]}>
+                    <MaterialCommunityIcons name="silverware-fork-knife" size={23} color="#fff" />
+                  </View>
                 </View>
               </Mapbox.Image>
             </Mapbox.Images>
@@ -1171,32 +1193,11 @@ export default function MapScreen({ route, navigation }) {
               onPress={handleShapePress}
               hitbox={{ width: 44, height: 44 }}
             >
-              <Mapbox.CircleLayer
-                id={`places-selected-halo-${activeCategory}`}
-                filter={['==', ['get', 'isSelected'], true]}
-                style={{
-                  circleRadius: 30,
-                  circleColor: activeCategory === 'food' ? '#EA580C' : '#059669',
-                  circleOpacity: 0.25,
-                  circleStrokeWidth: 2,
-                  circleStrokeColor: activeCategory === 'food' ? '#FB923C' : '#34D399',
-                }}
-              />
-              <Mapbox.CircleLayer
-                id={`places-circles-${activeCategory}`}
-                style={{
-                  circleRadius: ['case', ['boolean', ['get', 'isSelected'], false], 22, 18],
-                  circleColor: ['case', ['==', ['get', 'category'], 'food'], '#EA580C', '#1b5e20'],
-                  circleStrokeWidth: ['case', ['boolean', ['get', 'isSelected'], false], 3.5, 2.5],
-                  circleStrokeColor: '#ffffff',
-                  circleSortKey: ['case', ['boolean', ['get', 'isSelected'], false], 1, 0],
-                }}
-              />
               <Mapbox.SymbolLayer
                 id={`places-symbols-${activeCategory}`}
                 style={{
                   iconImage: ['get', 'iconName'],
-                  iconSize: ['case', ['boolean', ['get', 'isSelected'], false], 1.15, 0.95],
+                  iconSize: 1,
                   iconAnchor: 'center',
                   iconAllowOverlap: true,
                   iconIgnorePlacement: true,
@@ -1777,11 +1778,56 @@ const styles = StyleSheet.create({
   },
 
   // Mosque/Food native symbol icon snapshot container
-  nativePinIcon: {
-    width: 24,
-    height: 24,
+  nativePinSprite: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  nativePinSpriteSelected: {
+    width: 68,
+    height: 68,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nativePinHalo: {
+    position: 'absolute',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 2,
+  },
+  nativePinHaloMosque: {
+    backgroundColor: 'rgba(5, 150, 105, 0.25)',
+    borderColor: '#34D399',
+  },
+  nativePinHaloFood: {
+    backgroundColor: 'rgba(234, 88, 12, 0.25)',
+    borderColor: '#FB923C',
+  },
+  nativePinCircle: {
+    width: 41,
+    height: 41,
+    borderRadius: 20.5,
+    borderWidth: 2.5,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nativePinCircleSelected: {
+    width: 51,
+    height: 51,
+    borderRadius: 25.5,
+    borderWidth: 3.5,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nativePinCircleMosque: {
+    backgroundColor: '#1b5e20',
+  },
+  nativePinCircleFood: {
+    backgroundColor: '#EA580C',
   },
 
   // Car park marker

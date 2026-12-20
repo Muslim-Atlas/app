@@ -306,19 +306,22 @@ describe('MapScreen native ShapeSource pin taps (MA-8)', () => {
     delete global.fetch;
   });
 
-  it('renders native Mapbox.Images plus CircleLayer and SymbolLayer inside places ShapeSource with 44x44 hitbox instead of MarkerView place pins', () => {
+  it('renders atomic composite Mapbox.Images and a single SymbolLayer inside places ShapeSource with 44x44 hitbox instead of MarkerView place pins', () => {
     const { getByTestId } = renderMapScreen();
 
     expect(mockMarkerViewRenderCount).toBe(0);
     expect(mockImagesRenderedCount).toBe(1);
-    expect(mockImageNamesRendered).toEqual(expect.arrayContaining(['mosque-pin-icon', 'food-pin-icon']));
+    expect(mockImageNamesRendered).toEqual(
+      expect.arrayContaining(['mosque-pin', 'mosque-pin-selected', 'food-pin', 'food-pin-selected'])
+    );
 
     const source = getByTestId('shapesource-places-source-mosque');
     expect(source.props.hitbox).toEqual({ width: 44, height: 44 });
 
     const children = mockRenderedShapeSourceChildren['places-source-mosque'] || [];
     const childTestIDs = children.map((child) => child.props?.id);
-    expect(childTestIDs.some((id) => id && id.includes('circle'))).toBe(true);
+    // Single SymbolLayer prevents lower pin icons from rendering over upper pin circles
+    expect(childTestIDs.some((id) => id && id.includes('circle'))).toBe(false);
     expect(childTestIDs.some((id) => id && id.includes('symbol'))).toBe(true);
 
     const features = mockLatestShapeSourceProps['places-source-mosque'].shape.features;
@@ -329,6 +332,7 @@ describe('MapScreen native ShapeSource pin taps (MA-8)', () => {
         placeId: 'mosque-a',
         category: 'mosque',
         isSelected: false,
+        iconName: 'mosque-pin',
       })
     );
   });

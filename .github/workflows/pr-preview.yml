@@ -103,12 +103,14 @@ jobs:
             --non-interactive \
             --json)
 
-          GROUP_ID=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const first = Array.isArray(d) ? d[0] : d; console.log(first?.group || '');")
-          RUNTIME_VERSION=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const first = Array.isArray(d) ? d[0] : d; console.log(first?.runtimeVersion || '');")
+          GROUP_ID=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const arr = Array.isArray(d) ? d : [d]; const pick = arr.find(u => u?.platform === 'android') || arr[0]; console.log(pick?.group || '');")
+          RUNTIME_VERSION=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const arr = Array.isArray(d) ? d : [d]; const pick = arr.find(u => u?.platform === 'android') || arr[0]; console.log(pick?.runtimeVersion || '');")
+          IOS_GROUP_ID=$(echo "$RAW_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); const arr = Array.isArray(d) ? d : [d]; const pick = arr.find(u => u?.platform === 'ios'); console.log(pick?.group || '');")
 
           {
             echo "branch=${BRANCH_NAME}"
             echo "group_id=${GROUP_ID}"
+            echo "ios_group_id=${IOS_GROUP_ID}"
             echo "runtime_version=${RUNTIME_VERSION}"
           } >> "$GITHUB_OUTPUT"
 
@@ -119,6 +121,7 @@ jobs:
           NATIVE_CHANGED: ${{ steps.preflight.outputs.native_changed }}
           UPDATE_BRANCH: ${{ steps.eas_update.outputs.branch }}
           GROUP_ID: ${{ steps.eas_update.outputs.group_id }}
+          IOS_GROUP_ID: ${{ steps.eas_update.outputs.ios_group_id }}
           RUNTIME_VERSION: ${{ steps.eas_update.outputs.runtime_version }}
           PROJECT_ID: '20433b8b-bf61-4ff8-8c7d-e63727a570b5'
         with:
@@ -144,9 +147,13 @@ jobs:
             } else {
               const qrUrl = `https://qr.expo.dev/eas-update?slug=muslim-atlas&projectId=${projectId}&groupId=${groupId}`;
               const updateUrl = `https://expo.dev/projects/${projectId}/updates/${groupId}`;
+              const iosGroupId = process.env.IOS_GROUP_ID;
+              const iosRow = iosGroupId
+                ? `| **iOS Update** | [View on Expo](https://expo.dev/projects/${projectId}/updates/${iosGroupId}) |`
+                : null;
               const nativeNote = nativeChanged
                 ? '⚠️ **Native config/files changed in this PR.** If your installed Dev Client fingerprint does not match `' + runtimeVersion + '`, run **Actions → EAS PR Preview → Run workflow** (or local `npx expo run:android`) to build an updated Dev Client APK.'
-                : '✅ **JS/UI-only change — 0 EAS cloud builds used.** Loads directly in your existing Muslim Atlas Dev Client.';
+                : '✅ **JS/UI-only change — 0 EAS cloud builds used.** Loads directly in your existing Android Muslim Atlas Dev Client.';
 
               body = [
                 marker,
@@ -155,12 +162,13 @@ jobs:
                 `| Field | Value |`,
                 `| :--- | :--- |`,
                 `| **EAS Branch** | \`${branch}\` |`,
-                `| **Runtime Fingerprint** | \`${runtimeVersion}\` |`,
-                `| **Update Dashboard** | [View on Expo](${updateUrl}) |`,
+                `| **Android Runtime Fingerprint** | \`${runtimeVersion}\` |`,
+                `| **Android Update** | [View on Expo](${updateUrl}) |`,
+                ...(iosRow ? [iosRow] : []),
                 '',
                 nativeNote,
                 '',
-                `<img src="${qrUrl}" alt="Scan with Muslim Atlas Dev Client" width="220" />`,
+                `<img src="${qrUrl}" alt="Scan with Muslim Atlas Android Dev Client" width="220" />`,
                 '',
                 '_Open your installed **Muslim Atlas Dev Client** and scan the QR code (or select branch `' + branch + '` under Extensions)._',
               ].join('\n');
