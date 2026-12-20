@@ -51,7 +51,7 @@ const HIGH_LAT_RULES = [
 
 const PRAYERS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 
-const PRE_REMINDER_OPTIONS = [5, 10, 15, 20, 25, 30, 45, 60];
+const PRE_REMINDER_OPTIONS = [0, 5, 10, 15, 20, 25, 30, 45, 60];
 
 // ─── Reusable iOS Inset-Grouped Layout Elements ───────────────────────────────
 
@@ -568,8 +568,9 @@ export default function SettingsScreen() {
                 const isEnabled = notificationSettings.prayers?.[prayer] ?? true;
                 const preReminder = notificationSettings.preReminders?.[prayer] || {
                   enabled: false,
-                  minutes: 15,
+                  minutes: 0,
                 };
+                const isPreActive = Boolean(preReminder.enabled && preReminder.minutes > 0);
                 const isLastPrayer = pIdx === PRAYERS.length - 1;
 
                 return (
@@ -594,7 +595,7 @@ export default function SettingsScreen() {
                           <Ionicons
                             name="alarm-outline"
                             size={14}
-                            color={preReminder.enabled ? theme.primary : theme.subText}
+                            color={isPreActive ? theme.primary : theme.subText}
                             style={{ marginRight: 6 }}
                           />
                           <Text style={[styles.compactReminderLabel, { color: theme.subText }]}>
@@ -603,40 +604,28 @@ export default function SettingsScreen() {
                         </View>
 
                         <View style={styles.compactReminderRight}>
-                          {preReminder.enabled && (
-                            <TouchableOpacity
-                              style={[
-                                styles.minuteSelectorBtn,
-                                {
-                                  backgroundColor:
-                                    theme.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
-                                  borderColor: theme.border,
-                                },
-                              ]}
-                              onPress={() => setReminderPickerPrayer(prayer)}
-                              activeOpacity={0.65}
-                            >
-                              <Text style={[styles.minuteSelectorText, { color: theme.text }]}>
-                                {formatDuration(preReminder.minutes || 15)}
-                              </Text>
-                              <Ionicons
-                                name="chevron-down"
-                                size={11}
-                                color={theme.subText}
-                                style={{ marginLeft: 3 }}
-                              />
-                            </TouchableOpacity>
-                          )}
-
-                          <Switch
-                            value={preReminder.enabled}
-                            onValueChange={(val) =>
-                              updatePrayerPreReminder(prayer, { enabled: val })
-                            }
-                            trackColor={{ false: '#767577', true: theme.primary }}
-                            thumbColor="#FFFFFF"
-                            style={styles.compactSwitch}
-                          />
+                          <TouchableOpacity
+                            style={[
+                              styles.minuteSelectorBtn,
+                              {
+                                backgroundColor:
+                                  theme.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                                borderColor: theme.border,
+                              },
+                            ]}
+                            onPress={() => setReminderPickerPrayer(prayer)}
+                            activeOpacity={0.65}
+                          >
+                            <Text style={[styles.minuteSelectorText, { color: theme.text }]}>
+                              {isPreActive ? formatDuration(preReminder.minutes) : 'None'}
+                            </Text>
+                            <Ionicons
+                              name="chevron-down"
+                              size={11}
+                              color={theme.subText}
+                              style={{ marginLeft: 3 }}
+                            />
+                          </TouchableOpacity>
                         </View>
                       </View>
                     )}
@@ -760,8 +749,11 @@ export default function SettingsScreen() {
                   ]}
                 >
                   {PRE_REMINDER_OPTIONS.map((mins, idx) => {
+                    const modalPreReminder = notificationSettings.preReminders?.[reminderPickerPrayer];
                     const currentMins =
-                      notificationSettings.preReminders?.[reminderPickerPrayer]?.minutes || 15;
+                      modalPreReminder?.enabled && modalPreReminder?.minutes > 0
+                        ? modalPreReminder.minutes
+                        : 0;
                     const isSelected = currentMins === mins;
 
                     return (
@@ -787,7 +779,7 @@ export default function SettingsScreen() {
                             isSelected && { color: theme.primary, fontWeight: '600' },
                           ]}
                         >
-                          {`${formatDuration(mins)} before`}
+                          {mins === 0 ? 'None' : `${formatDuration(mins)} before`}
                         </Text>
                         {isSelected ? (
                           <Ionicons name="checkmark" size={18} color={theme.primary} />
@@ -961,9 +953,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  compactSwitch: {
-    transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }],
   },
   minuteSelectorBtn: {
     flexDirection: 'row',
