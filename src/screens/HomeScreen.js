@@ -300,7 +300,6 @@ export default function HomeScreen({ navigation }) {
                 testID={`prayer-pill-${p.name.toLowerCase()}`}
                 style={[
                   styles.prayerItem,
-                  { backgroundColor: theme.prayerCardPillBg },
                   isActive && [styles.prayerItemActive, { backgroundColor: theme.prayerCardActiveBg }],
                 ]}
               >
@@ -559,8 +558,8 @@ export default function HomeScreen({ navigation }) {
                 styles.utilityCard, 
                 utilityShadow,
                 { 
-                  backgroundColor: theme.card, 
-                  borderColor: theme.border,
+                  backgroundColor: theme.utilityCardBg, 
+                  borderColor: theme.utilityCardBorder,
                   borderWidth: 1,
                 }
               ]} 
@@ -577,7 +576,7 @@ export default function HomeScreen({ navigation }) {
               <Text 
                 style={[
                   styles.utilityTitle, 
-                  { color: theme.text }
+                  { color: theme.utilityCardText }
                 ]} 
                 numberOfLines={1}
               >
@@ -718,7 +717,7 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     flex: 1,
   },
-  prayerItemActive: { borderColor: 'rgba(255,255,255,0.26)', borderRadius: 14, overflow: 'hidden' },
+  prayerItemActive: { borderColor: 'rgba(255,255,255,0.28)', borderRadius: 14, overflow: 'hidden' },
   prayerName: { fontSize: 11.5, color: '#FFFFFF', marginBottom: 4, fontFamily: 'Syne-Bold' },
   prayerNameActive: { color: '#FFFFFF' },
   prayerTime: { fontSize: 14, fontWeight: 'bold', color: '#FFFFFF', fontVariant: ['tabular-nums'] },

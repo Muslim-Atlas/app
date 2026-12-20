@@ -146,11 +146,11 @@ describe('HomeScreen (MA-10 & MA-34)', () => {
   });
 
   it.each([
-    ['light', '#ffffff'],
-    ['dark', '#12261C'],
+    ['light', '#D8EDD9', '#C2E1C5', '#0B2E20'],
+    ['dark', '#12261C', '#334155', '#f8fafc'],
   ])(
-    'renders universal Ultra-Light Sage prayer card and transparent utility icons in %s mode (MA-34)',
-    async (mode, expectedCardColor) => {
+    'renders universal Ultra-Light Sage prayer card, active-only pill, and transparent utility icons in %s mode (MA-34)',
+    async (mode, expectedCardColor, expectedBorderColor, expectedLabelColor) => {
       const { getByTestId, getByText, unmount } = renderHome(mode);
 
       await waitFor(() => {
@@ -176,17 +176,26 @@ describe('HomeScreen (MA-10 & MA-34)', () => {
         (style) => style.backgroundColor === 'rgba(11,46,32,0.22)'
       );
       const inactivePills = pillStyles.filter(
-        (style) => style.backgroundColor === 'rgba(11,46,32,0.16)'
+        (style) => style.backgroundColor === undefined
       );
       expect(activePills).toHaveLength(1);
       expect(activePills[0].borderWidth).toBe(1);
-      expect(activePills[0].borderColor).toBe('rgba(255,255,255,0.26)');
+      expect(activePills[0].borderColor).toBe('rgba(255,255,255,0.28)');
       expect(inactivePills).toHaveLength(4);
 
-      for (const id of ['qibla', 'quran', 'tracker', 'tasbih']) {
+      for (const [id, title] of [
+        ['qibla', 'Qibla'],
+        ['quran', 'Quran'],
+        ['tracker', 'Tracker'],
+        ['tasbih', 'Tasbih'],
+      ]) {
         const card = getByTestId(`utility-card-${id}`);
         const cardStyle = StyleSheet.flatten(card.props.style);
         expect(cardStyle.backgroundColor.toLowerCase()).toBe(expectedCardColor.toLowerCase());
+        expect(cardStyle.borderColor.toLowerCase()).toBe(expectedBorderColor.toLowerCase());
+        expect(StyleSheet.flatten(getByText(title).props.style).color.toLowerCase()).toBe(
+          expectedLabelColor.toLowerCase()
+        );
 
         const icon = getByTestId(`utility-icon-${id}`);
         expect(icon.type).toBe('Image');

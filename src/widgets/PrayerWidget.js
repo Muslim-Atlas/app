@@ -235,8 +235,13 @@ export function PrayerWidget({ prayerTimes, nextPrayerName, currentPrayerName, l
                 flex: 1,
                 marginLeft: 2,
                 marginRight: 2,
-                backgroundColor: isCurrent ? 'rgba(11, 46, 32, 0.22)' : 'rgba(11, 46, 32, 0.16)',
-                ...(isCurrent ? { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.26)' } : {}),
+                ...(isCurrent
+                  ? {
+                      backgroundColor: 'rgba(11, 46, 32, 0.22)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.28)',
+                    }
+                  : {}),
               }}
             >
               <TextWidget

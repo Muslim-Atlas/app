@@ -63,8 +63,8 @@ describe('PrayerWidget MA-34 sage palette', () => {
 
     expect(activePills).toHaveLength(1);
     expect(activePills[0].props.style.borderWidth).toBe(1);
-    expect(activePills[0].props.style.borderColor).toBe('rgba(255, 255, 255, 0.26)');
-    // Refresh button + Sunrise pill + 4 inactive prayer pills
-    expect(tintedPills).toHaveLength(6);
+    expect(activePills[0].props.style.borderColor).toBe('rgba(255, 255, 255, 0.28)');
+    // Refresh button + Sunrise pill only (inactive prayer pills have no background)
+    expect(tintedPills).toHaveLength(2);
   });
 });

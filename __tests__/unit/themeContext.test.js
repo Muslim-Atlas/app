@@ -45,9 +45,15 @@ describe('ThemeContext brand tokens (MA-34)', () => {
     expect(darkTheme).toMatchObject(EXPECTED_BRAND_TOKENS);
   });
 
-  it('uses #ffffff card in light mode and #12261C card in dark mode while preserving core tokens', () => {
+  it('uses #ffffff card in light mode and #12261C card in dark mode with brand sage light utility cards', () => {
     expect(lightTheme.card.toLowerCase()).toBe('#ffffff');
     expect(darkTheme.card).toBe('#12261C');
+    expect(lightTheme.utilityCardBg).toBe('#D8EDD9');
+    expect(lightTheme.utilityCardBorder).toBe('#C2E1C5');
+    expect(lightTheme.utilityCardText).toBe('#0B2E20');
+    expect(darkTheme.utilityCardBg).toBe('#12261C');
+    expect(darkTheme.utilityCardBorder).toBe('#334155');
+    expect(darkTheme.utilityCardText).toBe('#f8fafc');
 
     for (const key of [
       'background',
