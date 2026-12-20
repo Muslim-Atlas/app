@@ -205,7 +205,7 @@ describe('PlacesListBottomSheet (MA-17)', () => {
     );
 
     expect(getByText(/No halal food found nearby/i)).toBeTruthy();
-    fireEvent.press(getByText('Search Wider Area (30 km)'));
+    fireEvent.press(getByText('Search Wider Area (50 km)'));
     expect(onSearchWiderArea).toHaveBeenCalledTimes(1);
   });
 
@@ -223,3 +223,4 @@ describe('PlacesListBottomSheet (MA-17)', () => {
     expect(getByText('East London Mosque')).toBeTruthy();
   });
 });
+

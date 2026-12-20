@@ -5,19 +5,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { updateAppWidgets } from '../../widget-task-handler';
 
 export const MosqueContext = createContext();
-import { doc, getDoc, setDoc, serverTimestamp, updateDoc, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
+import {
+  MAX_DISCOVERY_RADIUS_METERS,
+  DISCOVERY_CACHE_TTL_MS,
+  haversineDistance,
+  getPlaceCoords,
+  getDiscoveryCacheKey,
+  filterByTownRadius,
+} from '../utils/discoveryRadius';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
-const MAX_RADIUS_METERS = 30000;
-
-function haversineDistance(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (d) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+const MAX_RESULT_COUNT = 20;
+const PLACES_FIELD_MASK =
+  'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount';
 
 export const MosqueProvider = ({ children }) => {
   const [userLocation, setUserLocation] = useState(null);
@@ -38,8 +40,8 @@ export const MosqueProvider = ({ children }) => {
   const [isPlacesLoading, setIsPlacesLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [fetchCount, setFetchCount] = useState(10);
   const [firebaseData, setFirebaseData] = useState({});
+  const discoveryRequestRef = useRef({ mosque: 0, food: 0 });
 
   const saveDataToCache = useCallback(async (mosquesData, halalFoodData, locData) => {
     try {
@@ -66,11 +68,11 @@ export const MosqueProvider = ({ children }) => {
 
   const resortCachedItems = (items, lat, lng) => {
     if (!items) return [];
+    const hasOrigin = Number.isFinite(lat) && Number.isFinite(lng);
     return items.map(p => {
-      const pLat = p.location?.latitude || p.geometry?.location?.lat;
-      const pLng = p.location?.longitude || p.geometry?.location?.lng;
-      if (!pLat || !pLng) return p;
-      const distMeters = haversineDistance(lat, lng, pLat, pLng);
+      const coords = getPlaceCoords(p);
+      if (!coords || !hasOrigin) return p;
+      const distMeters = haversineDistance(lat, lng, coords.lat, coords.lng);
       return { ...p, distMeters };
     }).sort((a, b) => a.distMeters - b.distMeters);
   };
@@ -93,85 +95,53 @@ export const MosqueProvider = ({ children }) => {
     }
   };
 
-  const searchArea = useCallback(async (lat, lng, radius = 10000, refLocation = null, limit = 10, clearPrevious = false) => {
-    const targetRefLocation = refLocation || searchOrigin || userLocation;
+  const readDiscoveryCache = useCallback(async (lat, lng, category) => {
     try {
-      setIsPlacesLoading(true);
-      if (clearPrevious) {
-        setMosques([]);
-        setFetchCount(limit);
+      const raw = await AsyncStorage.getItem(getDiscoveryCacheKey(lat, lng, category));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.places)) return null;
+      const ageMs = Date.now() - (parsed.timestamp || 0);
+      if (ageMs >= DISCOVERY_CACHE_TTL_MS) {
+        await AsyncStorage.removeItem(getDiscoveryCacheKey(lat, lng, category));
+        return null;
       }
-      
-      const safeLat = Number(lat);
-      const safeLng = Number(lng);
+      return parsed;
+    } catch (e) {
+      console.warn('[Discovery Cache Read Error]', e);
+      return null;
+    }
+  }, []);
 
-      const performNearbySearch = async (r) => {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
+  const writeDiscoveryCache = useCallback(async (lat, lng, category, payload) => {
+    try {
+      await AsyncStorage.setItem(
+        getDiscoveryCacheKey(lat, lng, category),
+        JSON.stringify({ ...payload, timestamp: Date.now() })
+      );
+    } catch (e) {
+      console.warn('[Discovery Cache Write Error]', e);
+    }
+  }, []);
 
-        try {
-          const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
-              'X-Goog-FieldMask': 'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount',
-            },
-            body: JSON.stringify({
-              includedTypes: ['mosque'],
-              maxResultCount: limit,
-              rankPreference: 'DISTANCE',
-              locationRestriction: {
-                circle: {
-                  center: { latitude: safeLat, longitude: safeLng },
-                  radius: r,
-                },
-              },
-            }),
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-          return await response.json();
-        } catch (fetchErr) {
-          clearTimeout(timeoutId);
-          throw fetchErr;
-        }
-      };
-
-      let data = await performNearbySearch(radius);
-      if (data.error) {
-        console.warn('Google Places API Error:', data.error.message);
+  const enrichAndSortPlaces = useCallback((places, refLat, refLng) => {
+    const uniqueMap = new Map();
+    (places || []).forEach((p) => {
+      if (p && p.id) {
+        uniqueMap.set(p.id, p);
       }
+    });
 
-      let places = data.places || [];
+    const hasRef = Number.isFinite(refLat) && Number.isFinite(refLng);
 
-      // If no mosques were found in the initial radius and initial radius < MAX_RADIUS_METERS,
-      // fallback once to MAX_RADIUS_METERS (30000m) to catch mosques in outer/suburban regions
-      if (places.length === 0 && radius < MAX_RADIUS_METERS) {
-        console.log(`[searchArea] No mosques within ${radius}m — expanding search to ${MAX_RADIUS_METERS}m`);
-        try {
-          const widerData = await performNearbySearch(MAX_RADIUS_METERS);
-          if (widerData.places?.length > 0) {
-            places = widerData.places;
-          }
-        } catch (widerErr) {
-          console.warn('[searchArea] Wider search fallback error:', widerErr);
-        }
-      }
+    return Array.from(uniqueMap.values())
+      .map((p) => {
+        const coords = getPlaceCoords(p);
+        const distMeters =
+          hasRef && coords
+            ? haversineDistance(refLat, refLng, coords.lat, coords.lng)
+            : 999999;
 
-      const excluded = ['church', 'hindu_temple'];
-      const filtered = places.filter((p) => {
-        const types = p.types || [];
-        return types.includes('mosque') && !types.some((t) => excluded.includes(t));
-      });
-      
-      const enriched = filtered.map(p => {
-        const pLat = p.location?.latitude;
-        const pLng = p.location?.longitude;
-        const refLat = targetRefLocation?.coords?.latitude || lat;
-        const refLng = targetRefLocation?.coords?.longitude || lng;
-        const distMeters = (pLat && pLng) ? haversineDistance(refLat, refLng, pLat, pLng) : 999999;
-        
         // ── Passive L2 Hydration ──
         try {
           setDoc(doc(db, 'places', p.id), p, { merge: true });
@@ -180,22 +150,157 @@ export const MosqueProvider = ({ children }) => {
         }
 
         return { ...p, distMeters };
-      });
+      })
+      .sort((a, b) => a.distMeters - b.distMeters);
+  }, []);
 
-      setMosques(prev => {
-        let updatedMosques = clearPrevious ? [] : [...prev];
-        const existingIds = new Set(updatedMosques.map(m => m.id));
-        const newOnes = enriched.filter(m => !existingIds.has(m.id));
-        const masterArray = [...updatedMosques, ...newOnes].sort((a, b) => a.distMeters - b.distMeters);
-        
-        // Optionally cache here if this is the primary location query
-        if (!searchOrigin) {
-           saveDataToCache(masterArray, halalFood, targetRefLocation);
+  const searchArea = useCallback(async (
+    lat,
+    lng,
+    radius = MAX_DISCOVERY_RADIUS_METERS,
+    refLocation = null,
+    limit = MAX_RESULT_COUNT,
+    clearPrevious = false
+  ) => {
+    const requestId = ++discoveryRequestRef.current.mosque;
+    const targetRefLocation = refLocation || searchOrigin || userLocation;
+    try {
+      setIsPlacesLoading(true);
+      if (clearPrevious) {
+        setMosques([]);
+      }
+
+      const safeLat = Number(lat);
+      const safeLng = Number(lng);
+      const refLat = Number.isFinite(targetRefLocation?.coords?.latitude)
+        ? targetRefLocation.coords.latitude
+        : safeLat;
+      const refLng = Number.isFinite(targetRefLocation?.coords?.longitude)
+        ? targetRefLocation.coords.longitude
+        : safeLng;
+
+      // Quantized L1 cache check (~1.1 km grid cell, 30-day TTL)
+      if (!clearPrevious) {
+        const cached = await readDiscoveryCache(safeLat, safeLng, 'mosque');
+        if (cached) {
+          const resorted = resortCachedItems(cached.places, refLat, refLng);
+          const { places: displayPlaces } = filterByTownRadius(resorted, undefined, { lat: safeLat, lng: safeLng });
+          if (requestId !== discoveryRequestRef.current.mosque) return displayPlaces;
+          await AsyncStorage.setItem('@cached_mosques', JSON.stringify(displayPlaces));
+          setMosques(displayPlaces);
+          return displayPlaces;
         }
-        return masterArray;
+      }
+
+      const excluded = ['church', 'hindu_temple'];
+      const filterMosques = (list) =>
+        (list || []).filter((p) => {
+          const types = p.types || [];
+          return types.includes('mosque') && !types.some((t) => excluded.includes(t));
+        });
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      let data;
+      try {
+        const response = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+            'X-Goog-FieldMask': PLACES_FIELD_MASK,
+          },
+          body: JSON.stringify({
+            includedTypes: ['mosque'],
+            maxResultCount: MAX_RESULT_COUNT,
+            rankPreference: 'DISTANCE',
+            locationRestriction: {
+              circle: {
+                center: { latitude: safeLat, longitude: safeLng },
+                radius: MAX_DISCOVERY_RADIUS_METERS,
+              },
+            },
+          }),
+          signal: controller.signal,
+        });
+        data = await response.json();
+        if (response.ok === false || data?.error || !Array.isArray(data?.places)) {
+          throw new Error(data?.error?.message || 'Mosque discovery request failed');
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (data?.error) {
+        console.warn('Google Places API Error:', data.error.message);
+      }
+
+      let enriched = enrichAndSortPlaces(filterMosques(data?.places), refLat, refLng);
+
+      // Extreme remote fallback (> 50 km): single searchText query keeping nearest place only
+      if (enriched.length === 0) {
+        const fallbackController = new AbortController();
+        const fallbackTimeoutId = setTimeout(() => fallbackController.abort(), 10000);
+        try {
+          const fallbackRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+              'X-Goog-FieldMask': PLACES_FIELD_MASK,
+            },
+            body: JSON.stringify({
+              textQuery: 'mosque',
+              maxResultCount: 5,
+              rankPreference: 'DISTANCE',
+              locationBias: {
+                circle: {
+                  center: { latitude: safeLat, longitude: safeLng },
+                  radius: MAX_DISCOVERY_RADIUS_METERS,
+                },
+              },
+            }),
+            signal: fallbackController.signal,
+          });
+          const fallbackData = await fallbackRes.json().catch(() => ({}));
+          if (fallbackRes.ok === false || fallbackData?.error || !Array.isArray(fallbackData?.places)) {
+            throw new Error(fallbackData?.error?.message || 'Mosque fallback request failed');
+          }
+          const fallbackCandidates = enrichAndSortPlaces(
+            filterMosques(fallbackData?.places),
+            refLat,
+            refLng
+          );
+          if (fallbackCandidates.length > 0) {
+            enriched = [fallbackCandidates[0]];
+          }
+        } catch (fallbackErr) {
+          console.warn('[searchArea] Remote fallback error:', fallbackErr);
+          throw fallbackErr;
+        } finally {
+          clearTimeout(fallbackTimeoutId);
+        }
+      }
+
+      const { places: displayPlaces, radius: resolvedRadius } = filterByTownRadius(enriched, undefined, { lat: safeLat, lng: safeLng });
+
+      await writeDiscoveryCache(safeLat, safeLng, 'mosque', {
+        places: enriched,
+        displayPlaces,
+        radius: resolvedRadius,
       });
 
-      return enriched;
+      if (requestId === discoveryRequestRef.current.mosque) setMosques((prev) => {
+        if (prev.length !== 1) return displayPlaces;
+        const byId = new Map(displayPlaces.map((place) => [place.id, place]));
+        prev.forEach((place) => { if (!byId.has(place.id)) byId.set(place.id, place); });
+        return [...byId.values()];
+      });
+      if (!searchOrigin && requestId === discoveryRequestRef.current.mosque) {
+        saveDataToCache(displayPlaces, halalFood, targetRefLocation);
+      }
+
+      return displayPlaces;
     } catch (err) {
       if (err.name === 'AbortError') {
         console.warn('searchArea fetch timed out');
@@ -207,124 +312,182 @@ export const MosqueProvider = ({ children }) => {
     } finally {
       setIsPlacesLoading(false);
     }
-  }, [searchOrigin, userLocation, halalFood, saveDataToCache]);
+  }, [
+    searchOrigin,
+    userLocation,
+    halalFood,
+    saveDataToCache,
+    readDiscoveryCache,
+    writeDiscoveryCache,
+    enrichAndSortPlaces,
+  ]);
 
-  const searchHalalFood = useCallback(async (lat, lng, refLocation = null, limit = 20, clearPrevious = false) => {
+  const searchHalalFood = useCallback(async (
+    lat,
+    lng,
+    refLocation = null,
+    limit = MAX_RESULT_COUNT,
+    clearPrevious = false
+  ) => {
+    const requestId = ++discoveryRequestRef.current.food;
     const targetRefLocation = refLocation || searchOrigin || userLocation;
     try {
       setIsPlacesLoading(true);
       if (clearPrevious) {
-        setHalalFood([]);
+        setHalalFood((prev) => (prev.length ? [] : prev));
       }
-      
+
       const safeLat = Number(lat);
       const safeLng = Number(lng);
-      
+      const refLat = Number.isFinite(targetRefLocation?.coords?.latitude)
+        ? targetRefLocation.coords.latitude
+        : safeLat;
+      const refLng = Number.isFinite(targetRefLocation?.coords?.longitude)
+        ? targetRefLocation.coords.longitude
+        : safeLng;
+
+      // Quantized L1 cache check (~1.1 km grid cell, 30-day TTL)
+      if (!clearPrevious) {
+        const cached = await readDiscoveryCache(safeLat, safeLng, 'food');
+        if (cached) {
+          const resorted = resortCachedItems(cached.places, refLat, refLng);
+          const { places: displayPlaces } = filterByTownRadius(resorted, undefined, { lat: safeLat, lng: safeLng });
+          if (requestId === discoveryRequestRef.current.food) {
+            await AsyncStorage.setItem('@cached_halalfood', JSON.stringify(displayPlaces));
+            setHalalFood((prev) =>
+            prev.length === displayPlaces.length && prev.every((place, index) => place.id === displayPlaces[index]?.id)
+              ? prev : displayPlaces
+            );
+          }
+          return displayPlaces;
+        }
+      }
+
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 12000);
-      
-      // Perform two parallel queries to get a much larger and higher quality list of food spots
-      const [res1, res2] = await Promise.all([
-        fetch('https://places.googleapis.com/v1/places:searchText', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
-            'X-Goog-FieldMask': 'places.id,places.displayName,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.photos,places.regularOpeningHours,places.types',
-          },
-          body: JSON.stringify({
-            textQuery: 'halal restaurant',
-            maxResultCount: limit,
-            rankPreference: 'DISTANCE',
-            locationBias: {
-              circle: {
-                center: { latitude: safeLat, longitude: safeLng },
-                radius: 10000.0,
-              }
-            }
-          }),
-          signal: controller.signal
-        }),
-        fetch('https://places.googleapis.com/v1/places:searchText', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
-            'X-Goog-FieldMask': 'places.id,places.displayName,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.photos,places.regularOpeningHours,places.types',
-          },
-          body: JSON.stringify({
-            textQuery: 'halal takeaway OR halal food OR halal kebab OR halal burger',
-            maxResultCount: limit,
-            rankPreference: 'DISTANCE',
-            locationBias: {
-              circle: {
-                center: { latitude: safeLat, longitude: safeLng },
-                radius: 10000.0,
-              }
-            }
-          }),
-          signal: controller.signal
-        })
-      ]);
-      
-      clearTimeout(timeoutId);
-      
-      const [data1, data2] = await Promise.all([
-        res1.json().catch(() => ({})),
-        res2.json().catch(() => ({}))
-      ]);
-      
-      const places1 = data1.places || [];
-      const places2 = data2.places || [];
-      const combinedPlaces = [...places1, ...places2];
-      
-      // Deduplicate by place ID
-      const uniquePlacesMap = new Map();
-      combinedPlaces.forEach(p => {
-        if (p && p.id) {
-          uniquePlacesMap.set(p.id, p);
-        }
-      });
-      const uniquePlaces = Array.from(uniquePlacesMap.values());
-      
-      if (uniquePlaces.length > 0) {
-        const enriched = uniquePlaces.map(p => {
-          const pLat = p.location?.latitude;
-          const pLng = p.location?.longitude;
-          const refLat = targetRefLocation?.coords?.latitude || lat;
-          const refLng = targetRefLocation?.coords?.longitude || lng;
-          const distMeters = (pLat && pLng) ? haversineDistance(refLat, refLng, pLat, pLng) : 999999;
-          
-          // ── Passive L2 Hydration ──
-          try {
-            setDoc(doc(db, 'places', p.id), p, { merge: true });
-          } catch (err) {
-            console.error('[Passive Hydration Error]', err);
-          }
 
-          return {
-            ...p,
-            distMeters 
-          };
-        }).sort((a, b) => a.distMeters - b.distMeters);
-        
-        setHalalFood(prev => {
-          let updatedFood = clearPrevious ? [] : [...(prev || [])];
-          const existingIds = new Set(updatedFood.map(m => m.id));
-          const newOnes = enriched.filter(m => !existingIds.has(m.id));
-          const masterArray = [...updatedFood, ...newOnes].sort((a, b) => a.distMeters - b.distMeters);
-          
-          if (!searchOrigin) {
-            AsyncStorage.setItem('@cached_halalfood', JSON.stringify(masterArray)).catch(console.warn);
+      let data1 = {};
+      let data2 = {};
+      try {
+        // Dual distance-ranked fetch: searchNearby (halal_restaurant) + clean searchText ('halal food')
+        const [res1, res2] = await Promise.all([
+          fetch('https://places.googleapis.com/v1/places:searchNearby', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+              'X-Goog-FieldMask': PLACES_FIELD_MASK,
+            },
+            body: JSON.stringify({
+              includedTypes: ['halal_restaurant'],
+              maxResultCount: MAX_RESULT_COUNT,
+              rankPreference: 'DISTANCE',
+              locationRestriction: {
+                circle: {
+                  center: { latitude: safeLat, longitude: safeLng },
+                  radius: MAX_DISCOVERY_RADIUS_METERS,
+                },
+              },
+            }),
+            signal: controller.signal,
+          }),
+          fetch('https://places.googleapis.com/v1/places:searchText', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+              'X-Goog-FieldMask': PLACES_FIELD_MASK,
+            },
+            body: JSON.stringify({
+              textQuery: 'halal food',
+              maxResultCount: MAX_RESULT_COUNT,
+              rankPreference: 'DISTANCE',
+              locationBias: {
+                circle: {
+                  center: { latitude: safeLat, longitude: safeLng },
+                  radius: MAX_DISCOVERY_RADIUS_METERS,
+                },
+              },
+            }),
+            signal: controller.signal,
+          }),
+        ]);
+
+        [data1, data2] = await Promise.all([
+          res1.json().catch(() => ({})),
+          res2.json().catch(() => ({})),
+        ]);
+        if (res1.ok === false || res2.ok === false || data1?.error || data2?.error || !Array.isArray(data1?.places) || !Array.isArray(data2?.places)) {
+          throw new Error('Halal food discovery request failed');
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      const combinedPlaces = [...(data1?.places || []), ...(data2?.places || [])];
+      let enriched = enrichAndSortPlaces(combinedPlaces, refLat, refLng);
+
+      // Extreme remote fallback (> 50 km): single searchText query keeping nearest place only
+      if (enriched.length === 0) {
+        const fallbackController = new AbortController();
+        const fallbackTimeoutId = setTimeout(() => fallbackController.abort(), 10000);
+        try {
+          const fallbackRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+              'X-Goog-FieldMask': PLACES_FIELD_MASK,
+            },
+            body: JSON.stringify({
+              textQuery: 'halal restaurant',
+              maxResultCount: 5,
+              rankPreference: 'DISTANCE',
+              locationBias: {
+                circle: {
+                  center: { latitude: safeLat, longitude: safeLng },
+                  radius: MAX_DISCOVERY_RADIUS_METERS,
+                },
+              },
+            }),
+            signal: fallbackController.signal,
+          });
+          const fallbackData = await fallbackRes.json().catch(() => ({}));
+          if (fallbackRes.ok === false || fallbackData?.error || !Array.isArray(fallbackData?.places)) {
+            throw new Error(fallbackData?.error?.message || 'Halal food fallback request failed');
           }
-          return masterArray;
-        });
-        return enriched;
+          const fallbackCandidates = enrichAndSortPlaces(
+            fallbackData?.places || [],
+            refLat,
+            refLng
+          );
+          if (fallbackCandidates.length > 0) {
+            enriched = [fallbackCandidates[0]];
+          }
+        } catch (fallbackErr) {
+          console.warn('[searchHalalFood] Remote fallback error:', fallbackErr);
+          throw fallbackErr;
+        } finally {
+          clearTimeout(fallbackTimeoutId);
+        }
       }
-      if (clearPrevious) {
-        setHalalFood([]);
+
+      const { places: displayPlaces, radius: resolvedRadius } = filterByTownRadius(enriched, undefined, { lat: safeLat, lng: safeLng });
+
+      await writeDiscoveryCache(safeLat, safeLng, 'food', {
+        places: enriched,
+        displayPlaces,
+        radius: resolvedRadius,
+      });
+
+      if (requestId === discoveryRequestRef.current.food) setHalalFood((prev) =>
+        prev.length === displayPlaces.length && prev.every((place, index) => place.id === displayPlaces[index]?.id)
+          ? prev : displayPlaces
+      );
+      if (!searchOrigin && requestId === discoveryRequestRef.current.food) {
+        AsyncStorage.setItem('@cached_halalfood', JSON.stringify(displayPlaces)).catch(console.warn);
       }
-      return [];
+      return displayPlaces;
     } catch (err) {
       if (err.name === 'AbortError') {
         console.warn('searchHalalFood fetch timed out');
@@ -335,7 +498,13 @@ export const MosqueProvider = ({ children }) => {
     } finally {
       setIsPlacesLoading(false);
     }
-  }, [searchOrigin, userLocation]);
+  }, [
+    searchOrigin,
+    userLocation,
+    readDiscoveryCache,
+    writeDiscoveryCache,
+    enrichAndSortPlaces,
+  ]);
 
   const fetchSingleMosque = useCallback(async (placeId, refLocation = null) => {
     const targetRef = refLocation || searchOrigin || userLocation;
@@ -349,11 +518,17 @@ export const MosqueProvider = ({ children }) => {
       });
       const data = await res.json();
       if (data.id) {
-        const pLat = data.location?.latitude;
-        const pLng = data.location?.longitude;
-        const refLat = targetRef?.coords?.latitude || pLat;
-        const refLng = targetRef?.coords?.longitude || pLng;
-        const distMeters = (pLat && pLng) ? haversineDistance(refLat, refLng, pLat, pLng) : 0;
+        const coords = getPlaceCoords(data);
+        const refLat = Number.isFinite(targetRef?.coords?.latitude)
+          ? targetRef.coords.latitude
+          : coords?.lat;
+        const refLng = Number.isFinite(targetRef?.coords?.longitude)
+          ? targetRef.coords.longitude
+          : coords?.lng;
+        const distMeters =
+          coords && Number.isFinite(refLat) && Number.isFinite(refLng)
+            ? haversineDistance(refLat, refLng, coords.lat, coords.lng)
+            : 0;
         const enriched = { ...data, distMeters };
         setMosques([enriched]); // We only fetch one and overwrite
         return enriched;
@@ -506,24 +681,15 @@ export const MosqueProvider = ({ children }) => {
     }
   }, []);
 
-  const loadMoreMosques = useCallback(async () => {
-    const origin = searchOrigin || userLocation;
-    if (!origin || fetchCount >= 20) return; // Hard cap around 20 places
-    const nextLimit = fetchCount + 10;
-    setFetchCount(nextLimit);
-    await searchArea(origin.coords.latitude, origin.coords.longitude, MAX_RADIUS_METERS, origin, nextLimit, false);
-  }, [searchOrigin, userLocation, fetchCount, searchArea]);
-
   const forceRefreshData = useCallback(async () => {
     const origin = searchOrigin || userLocation;
     if (!origin) return;
     setIsRefreshing(true);
 
     try {
-      setFetchCount(10);
       await Promise.all([
-         searchArea(origin.coords.latitude, origin.coords.longitude, MAX_RADIUS_METERS, origin, 10, true),
-         searchHalalFood(origin.coords.latitude, origin.coords.longitude, origin, 20, true)
+        searchArea(origin.coords.latitude, origin.coords.longitude, MAX_DISCOVERY_RADIUS_METERS, origin, MAX_RESULT_COUNT, true),
+        searchHalalFood(origin.coords.latitude, origin.coords.longitude, origin, MAX_RESULT_COUNT, true),
       ]);
     } catch (e) {
       console.error('Force Refresh Error:', e);
@@ -638,6 +804,19 @@ export const MosqueProvider = ({ children }) => {
     (async () => {
       try {
         setIsLocationLoading(true);
+        const discoveryKeys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith('@discovery_'));
+        if (discoveryKeys.length) {
+          const entries = await AsyncStorage.multiGet(discoveryKeys);
+          const expiredKeys = entries.filter(([, value]) => {
+            try {
+              const timestamp = JSON.parse(value || '{}').timestamp;
+              return !Number.isFinite(timestamp) || Date.now() - timestamp >= DISCOVERY_CACHE_TTL_MS;
+            } catch {
+              return true;
+            }
+          }).map(([key]) => key);
+          if (expiredKeys.length) await AsyncStorage.multiRemove(expiredKeys);
+        }
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
           setError('Location permission denied.');
@@ -689,7 +868,10 @@ export const MosqueProvider = ({ children }) => {
             // Geocode fresh location name
             reverseGeocodeCoords(loc.coords.latitude, loc.coords.longitude);
           }
-        } else if (cached.location?.latitude) {
+        } else if (
+          Number.isFinite(cached.location?.latitude) &&
+          Number.isFinite(cached.location?.longitude)
+        ) {
           // GPS failed, use last cached location
           setUserLocation({
             coords: {
@@ -709,7 +891,7 @@ export const MosqueProvider = ({ children }) => {
         if (hasCachedMosques) {
           const refLat = loc?.coords?.latitude ?? cached.location?.latitude;
           const refLng = loc?.coords?.longitude ?? cached.location?.longitude;
-          if (refLat && refLng) {
+          if (Number.isFinite(refLat) && Number.isFinite(refLng)) {
             const resortedMosques = resortCachedItems(cached.mosques, refLat, refLng);
             const resortedFood = resortCachedItems(cached.halalFood, refLat, refLng);
             setMosques(resortedMosques);
@@ -772,8 +954,7 @@ export const MosqueProvider = ({ children }) => {
     isLocationLoading,
     isPlacesLoading,
     isRefreshing, error, 
-    searchArea, loadMoreMosques, forceRefreshData,
-    fetchCount, setFetchCount,
+    searchArea, forceRefreshData,
     fetchSingleMosque, geocodePlace,
     fetchMosqueDeepData, fetchPlaceDeepData, appendParkingToCache,
     fetchPlaceFromFirebase, getCrowdsourcedData,
@@ -781,8 +962,8 @@ export const MosqueProvider = ({ children }) => {
   }), [
     userLocation, userLocationName, searchOrigin, setSearchOrigin, searchLocationName,
     mosques, halalFood, isLocationLoading, isPlacesLoading,
-    isRefreshing, error, fetchCount, firebaseData,
-    searchArea, loadMoreMosques, forceRefreshData,
+    isRefreshing, error, firebaseData,
+    searchArea, forceRefreshData,
     fetchSingleMosque, geocodePlace,
     fetchMosqueDeepData, fetchPlaceDeepData, appendParkingToCache,
     fetchPlaceFromFirebase, getCrowdsourcedData,

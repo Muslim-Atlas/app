@@ -109,8 +109,6 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
     onRefresh,
     onSelectPlace,
     onSearchWiderArea,
-    onLoadMore,
-    fetchCount = 0,
     initialIndex = 0,
     onChange,
   },
@@ -176,44 +174,12 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
             activeOpacity={0.8}
           >
             <Ionicons name="scan-outline" size={16} color="#fff" style={styles.widerSearchIcon} />
-            <Text style={styles.widerSearchBtnText}>Search Wider Area (30 km)</Text>
+            <Text style={styles.widerSearchBtnText}>Search Wider Area (50 km)</Text>
           </TouchableOpacity>
         ) : null}
       </View>
     );
   }, [isLoading, activeCategory, theme, onSearchWiderArea]);
-
-  const renderFooterComponent = useCallback(() => {
-    if (activeCategory === 'food') return null;
-    if (fetchCount >= 20) return null;
-    if (places.length === 0) return null;
-    if (!onLoadMore) return null;
-
-    return (
-      <View style={styles.loadMoreContainer}>
-        <TouchableOpacity
-          style={[
-            styles.loadMoreButton,
-            {
-              backgroundColor: theme.mode === 'dark' ? 'rgba(5, 150, 105, 0.2)' : '#D1FAE5',
-              borderColor: theme.mode === 'dark' ? '#059669' : '#A7F3D0',
-            },
-          ]}
-          onPress={onLoadMore}
-          disabled={isLoading}
-          activeOpacity={0.7}
-        >
-          {isLoading ? (
-            <ActivityIndicator size="small" color={theme.primary || '#059669'} />
-          ) : (
-            <Text style={[styles.loadMoreButtonText, { color: theme.primary || '#059669' }]}>
-              Load More Mosques
-            </Text>
-          )}
-        </TouchableOpacity>
-      </View>
-    );
-  }, [activeCategory, fetchCount, places.length, onLoadMore, isLoading, theme]);
 
   const refreshControl = useMemo(
     () =>
@@ -266,7 +232,6 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
         showsVerticalScrollIndicator={false}
         refreshControl={refreshControl}
         ListEmptyComponent={renderEmptyComponent}
-        ListFooterComponent={renderFooterComponent}
       />
     </BottomSheet>
   );
@@ -404,21 +369,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Unbounded-Bold',
     fontSize: 13,
   },
-  loadMoreContainer: {
-    paddingVertical: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadMoreButton: {
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 24,
-    borderWidth: 1,
-  },
-  loadMoreButtonText: {
-    fontFamily: 'Unbounded-Bold',
-    fontSize: 14,
-  },
 });
 
 export default PlacesListBottomSheet;
+
