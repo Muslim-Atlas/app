@@ -55,6 +55,7 @@ export default {
       favicon: './assets/favicon.png',
     },
     plugins: [
+      './plugins/withWorkRuntimeFix',
       'expo-font',
       [
         'expo-notifications',
