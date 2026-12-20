@@ -1157,7 +1157,7 @@ export default function MapScreen({ route, navigation }) {
               <Mapbox.Image name="mosque-pin">
                 <View style={styles.nativePinSprite} collapsable={false}>
                   <View style={[styles.nativePinCircle, styles.nativePinCircleMosque]}>
-                    <MaterialCommunityIcons name="mosque" size={17} color="#fff" />
+                    <MaterialCommunityIcons name="mosque" size={19} color="#fff" />
                   </View>
                 </View>
               </Mapbox.Image>
@@ -1165,14 +1165,14 @@ export default function MapScreen({ route, navigation }) {
                 <View style={styles.nativePinSpriteSelected} collapsable={false}>
                   <View style={[styles.nativePinHalo, styles.nativePinHaloMosque]} />
                   <View style={[styles.nativePinCircleSelected, styles.nativePinCircleMosque]}>
-                    <MaterialCommunityIcons name="mosque" size={21} color="#fff" />
+                    <MaterialCommunityIcons name="mosque" size={23} color="#fff" />
                   </View>
                 </View>
               </Mapbox.Image>
               <Mapbox.Image name="food-pin">
                 <View style={styles.nativePinSprite} collapsable={false}>
                   <View style={[styles.nativePinCircle, styles.nativePinCircleFood]}>
-                    <MaterialCommunityIcons name="silverware-fork-knife" size={17} color="#fff" />
+                    <MaterialCommunityIcons name="silverware-fork-knife" size={19} color="#fff" />
                   </View>
                 </View>
               </Mapbox.Image>
@@ -1180,7 +1180,7 @@ export default function MapScreen({ route, navigation }) {
                 <View style={styles.nativePinSpriteSelected} collapsable={false}>
                   <View style={[styles.nativePinHalo, styles.nativePinHaloFood]} />
                   <View style={[styles.nativePinCircleSelected, styles.nativePinCircleFood]}>
-                    <MaterialCommunityIcons name="silverware-fork-knife" size={21} color="#fff" />
+                    <MaterialCommunityIcons name="silverware-fork-knife" size={23} color="#fff" />
                   </View>
                 </View>
               </Mapbox.Image>
@@ -1779,22 +1779,22 @@ const styles = StyleSheet.create({
 
   // Mosque/Food native symbol icon snapshot container
   nativePinSprite: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
   nativePinSpriteSelected: {
-    width: 64,
-    height: 64,
+    width: 68,
+    height: 68,
     alignItems: 'center',
     justifyContent: 'center',
   },
   nativePinHalo: {
     position: 'absolute',
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     borderWidth: 2,
   },
   nativePinHaloMosque: {
@@ -1806,18 +1806,18 @@ const styles = StyleSheet.create({
     borderColor: '#FB923C',
   },
   nativePinCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 41,
+    height: 41,
+    borderRadius: 20.5,
     borderWidth: 2.5,
     borderColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
   },
   nativePinCircleSelected: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 51,
+    height: 51,
+    borderRadius: 25.5,
     borderWidth: 3.5,
     borderColor: '#ffffff',
     alignItems: 'center',
