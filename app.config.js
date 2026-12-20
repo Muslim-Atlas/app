@@ -56,7 +56,16 @@ export default {
     },
     plugins: [
       './plugins/withWorkRuntimeFix',
-      'expo-font',
+      [
+        'expo-font',
+        {
+          fonts: [
+            './assets/fonts/Unbounded-Bold.ttf',
+            './assets/fonts/Syne-Bold.ttf',
+            './assets/fonts/Syne-Regular.ttf',
+          ],
+        },
+      ],
       [
         'expo-notifications',
         {
