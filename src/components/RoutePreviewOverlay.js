@@ -677,7 +677,7 @@ const styles = StyleSheet.create({
     shadowColor: '#059669', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 8, elevation: 5,
   },
   startBtnTransit: { backgroundColor: '#75C5EA', shadowColor: '#75C5EA' },
-  startIcon: { fontSize: 16, color: '#fff' },
+  startIcon: { fontSize: 16 },
   startText: { fontSize: 15, fontFamily: 'Syne-Bold', color: '#fff', letterSpacing: 0.2 },
 
   // ── Search modal ──
