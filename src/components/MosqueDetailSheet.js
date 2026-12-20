@@ -62,7 +62,6 @@ const MosqueDetailSheet = React.forwardRef(
     const [nearbyTransit, setNearbyTransit] = useState([]);
     const [photoUri, setPhotoUri] = useState(null);
     const [details, setDetails] = useState(null);
-    const [hoursExpanded, setHoursExpanded] = useState(false);
     const [halalPlaces, setHalalPlaces] = useState([]);
     const [deepLoading, setDeepLoading] = useState(false);
     const [infoModalVisible, setInfoModalVisible] = useState(false);
@@ -95,11 +94,9 @@ const MosqueDetailSheet = React.forwardRef(
         setDetails(null);
         setNearbyTransit([]);
         setHalalPlaces([]);
-        setHoursExpanded(false);
         return;
       }
       setDeepLoading(true);
-      setHoursExpanded(false);
       fetchPlaceDeepData(mosque, activeCategory).then((deepData) => {
         if (deepData) {
           setDetails(deepData.details ?? null);
@@ -165,26 +162,8 @@ const MosqueDetailSheet = React.forwardRef(
     }, [currentIndex, mosques, setSelectedMosque]);
 
 
-    // Opening hours helpers
+    // Opening hours status badge helper
     const isOpenNow = details?.regularOpeningHours?.openNow;
-    const weekdayText = details?.regularOpeningHours?.weekdayDescriptions;
-
-    const parsedHours = useMemo(() => {
-      if (!weekdayText || !Array.isArray(weekdayText)) return [];
-      return weekdayText.map((line) => {
-        const parts = line.split(': ');
-        const day = parts[0] || '';
-        const hours = parts.slice(1).join(': ') || '';
-        return { day, hours, raw: line };
-      });
-    }, [weekdayText]);
-
-    const todayParsedHours = useMemo(() => {
-      if (!parsedHours.length) return null;
-      const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      const currentDay = dayNames[new Date().getDay()];
-      return parsedHours.find(h => h.day.toLowerCase().includes(currentDay.toLowerCase())) || parsedHours[0];
-    }, [parsedHours]);
 
     // ── Pre-compute Countdown ──
     const minsUntilPrayer = useMemo(() => {
@@ -427,82 +406,6 @@ const MosqueDetailSheet = React.forwardRef(
             </TouchableOpacity>
           </View>
  
-          {/* ── Opening Hours ── */}
-          {(deepLoading || weekdayText) && (
-            <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)' }]}>
-              <View style={styles.cardHeader}>
-                <View style={[styles.cardIconBadge, { backgroundColor: theme.mode === 'dark' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(245, 158, 11, 0.12)' }]}>
-                  <Ionicons name="time-outline" size={18} color="#F59E0B" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.cardTitle, { color: theme.text }]}>Opening Hours</Text>
-                  {todayParsedHours && (
-                    <Text style={[styles.cardSubtitle, { color: theme.subText }]}>
-                      Today: <Text style={{ color: theme.text, fontFamily: 'Syne-Bold', fontVariant: ['tabular-nums'] }}>{todayParsedHours.hours}</Text>
-                    </Text>
-                  )}
-                </View>
-                {deepLoading ? (
-                  <ActivityIndicator size="small" color={theme.primary} />
-                ) : isOpenNow !== undefined ? (
-                  <View style={[
-                    styles.statusPill, 
-                    { backgroundColor: isOpenNow ? (theme.mode === 'dark' ? 'rgba(74, 222, 128, 0.15)' : '#ECFDF5') : (theme.mode === 'dark' ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2') }
-                  ]}>
-                    <Text style={[styles.statusPillText, { color: isOpenNow ? '#059669' : '#DC2626' }]}>
-                      {isOpenNow ? 'Open Now' : 'Closed'}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-
-              {weekdayText && (
-                <>
-                  <TouchableOpacity
-                    onPress={() => setHoursExpanded(!hoursExpanded)}
-                    style={[styles.hoursTogglePill, { backgroundColor: theme.chipBg }]}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.hoursToggleText, { color: theme.text }]}>
-                      {hoursExpanded ? 'Hide weekly schedule' : 'View full weekly schedule'}
-                    </Text>
-                    <Ionicons 
-                      name={hoursExpanded ? "chevron-up" : "chevron-down"} 
-                      size={14} 
-                      color={theme.subText} 
-                    />
-                  </TouchableOpacity>
-
-                  {hoursExpanded && (
-                    <View style={[styles.scheduleContainer, { borderTopColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }]}>
-                      {parsedHours.map((item, idx) => {
-                        const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-                        const isToday = item.day.toLowerCase().includes(dayNames[new Date().getDay()].toLowerCase());
-                        return (
-                          <View 
-                            key={idx} 
-                            style={[
-                              styles.scheduleRow, 
-                              isToday && [styles.scheduleRowToday, { backgroundColor: theme.mode === 'dark' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(16, 185, 129, 0.08)' }]
-                            ]}
-                          >
-                            <Text style={[styles.scheduleDay, { color: isToday ? theme.primary : theme.text }]}>
-                              {item.day}
-                              {isToday ? ' (Today)' : ''}
-                            </Text>
-                            <Text style={[styles.scheduleTime, { color: isToday ? theme.primary : theme.subText }]}>
-                              {item.hours}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  )}
-                </>
-              )}
-            </View>
-          )}
- 
           {/* ── Nearby Transport ── */}
           {(deepLoading || nearbyTransit.length > 0) && (
             <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)' }]}>
@@ -609,6 +512,8 @@ const MosqueDetailSheet = React.forwardRef(
           onClose={() => setInfoModalVisible(false)}
           mosque={mosque}
           crowdsourcedData={crowdsourcedData}
+          openingHours={details?.regularOpeningHours || mosque?.regularOpeningHours}
+          deepLoading={deepLoading}
         />
       </BottomSheet>
     );
@@ -889,52 +794,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  statusPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  statusPillText: {
-    fontSize: 11.5,
-    fontFamily: 'Syne-Bold',
-  },
-
-  // Hours
-  hoursTogglePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    marginTop: 12,
-  },
-  scheduleContainer: {
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 4,
-  },
-  scheduleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-  },
-  scheduleRowToday: {
-    borderRadius: 8,
-  },
-  scheduleDay: {
-    fontSize: 13,
-    fontFamily: 'Syne-Bold',
-  },
-  scheduleTime: {
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-  },
-
   // Transit
   transitList: {
     marginTop: 12,
@@ -978,11 +837,6 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 12, fontFamily: 'Syne-Bold' },
   openBadgeText: { color: '#059669' },
   closedBadgeText: { color: '#ef4444' },
-
-  // Hours
-  hoursToggle: { marginBottom: 8 },
-  hoursToggleText: { fontSize: 13, color: '#0E6B4E', fontWeight: 'bold' },
-  hourLine: { fontSize: 13, color: '#555', lineHeight: 22 },
 
   // Skeleton
   skeletonBody: {

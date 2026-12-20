@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   ScrollView,
   Platform,
-  Alert
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -19,8 +20,16 @@ import ContributionFlowModal from './ContributionFlowModal';
 import SuggestEditModal from './SuggestEditModal';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
+import { parseOpeningHours, getTodayOpeningHours } from '../utils/openingHours';
 
-const MosqueExtendedInfoModal = ({ visible, onClose, mosque, crowdsourcedData }) => {
+const MosqueExtendedInfoModal = ({
+  visible,
+  onClose,
+  mosque,
+  crowdsourcedData,
+  openingHours,
+  deepLoading = false,
+}) => {
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const { user, isLoggedIn } = useAuth();
@@ -29,6 +38,27 @@ const MosqueExtendedInfoModal = ({ visible, onClose, mosque, crowdsourcedData })
   const [showContributionFlow, setShowContributionFlow] = useState(false);
   const [showEditForm, setShowEditForm] = useState(false);
   const [pendingAction, setPendingAction] = useState(null); // 'questions' | 'edit' | null
+  const [hoursExpanded, setHoursExpanded] = useState(false);
+
+  const isDark = theme.mode === 'dark';
+  const isOpenNow = openingHours?.openNow;
+  const weekdayDescriptions = openingHours?.weekdayDescriptions;
+
+  const parsedHours = useMemo(
+    () => parseOpeningHours(weekdayDescriptions),
+    [weekdayDescriptions]
+  );
+
+  const todayParsedHours = useMemo(
+    () => getTodayOpeningHours(parsedHours),
+    [parsedHours]
+  );
+
+  useEffect(() => {
+    if (!visible) {
+      setHoursExpanded(false);
+    }
+  }, [visible, mosque?.id]);
 
   // Auto-open previously clicked action once user finishes logging in
   useEffect(() => {
@@ -165,6 +195,153 @@ const MosqueExtendedInfoModal = ({ visible, onClose, mosque, crowdsourcedData })
         </View>
 
         <ScrollView contentContainerStyle={styles.content}>
+          <View
+            style={[
+              styles.section,
+              styles.hoursCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)',
+              },
+            ]}
+          >
+            <View style={styles.hoursCardHeader}>
+              <View
+                style={[
+                  styles.hoursIconBadge,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(245, 158, 11, 0.18)'
+                      : 'rgba(245, 158, 11, 0.12)',
+                  },
+                ]}
+              >
+                <Ionicons name="time-outline" size={18} color="#F59E0B" />
+              </View>
+              <View style={styles.hoursHeaderText}>
+                <Text style={[styles.hoursCardTitle, { color: theme.text }]}>Opening Hours</Text>
+                {todayParsedHours ? (
+                  <Text style={[styles.hoursCardSubtitle, { color: theme.subText }]}>
+                    Today:{' '}
+                    <Text style={[styles.hoursTodayValue, { color: theme.text }]}>
+                      {todayParsedHours.hours}
+                    </Text>
+                  </Text>
+                ) : null}
+              </View>
+              {deepLoading ? (
+                <ActivityIndicator
+                  testID="opening-hours-loading"
+                  size="small"
+                  color={theme.primary}
+                />
+              ) : isOpenNow !== undefined ? (
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor: isOpenNow
+                        ? isDark
+                          ? 'rgba(74, 222, 128, 0.15)'
+                          : '#ECFDF5'
+                        : isDark
+                          ? 'rgba(239, 68, 68, 0.15)'
+                          : '#FEF2F2',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusPillText,
+                      {
+                        color: isOpenNow
+                          ? isDark
+                            ? '#4ade80'
+                            : '#059669'
+                          : isDark
+                            ? '#f87171'
+                            : '#DC2626',
+                      },
+                    ]}
+                  >
+                    {isOpenNow ? 'Open Now' : 'Closed'}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {parsedHours.length > 0 ? (
+              <>
+                <TouchableOpacity
+                  onPress={() => setHoursExpanded((prev) => !prev)}
+                  style={[styles.hoursTogglePill, { backgroundColor: theme.chipBg }]}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.hoursToggleText, { color: theme.text }]}>
+                    {hoursExpanded ? 'Hide weekly schedule' : 'View full weekly schedule'}
+                  </Text>
+                  <Ionicons
+                    name={hoursExpanded ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    color={theme.subText}
+                  />
+                </TouchableOpacity>
+
+                {hoursExpanded && (
+                  <View
+                    style={[
+                      styles.scheduleContainer,
+                      {
+                        borderTopColor: isDark
+                          ? 'rgba(255, 255, 255, 0.08)'
+                          : 'rgba(0, 0, 0, 0.06)',
+                      },
+                    ]}
+                  >
+                    {parsedHours.map((item, idx) => {
+                      const isToday = todayParsedHours && item.raw === todayParsedHours.raw;
+                      return (
+                        <View
+                          key={`${item.day}-${idx}`}
+                          style={[
+                            styles.scheduleRow,
+                            isToday && {
+                              backgroundColor: isDark
+                                ? 'rgba(16, 185, 129, 0.12)'
+                                : 'rgba(16, 185, 129, 0.08)',
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.scheduleDay,
+                              { color: isToday ? theme.primary : theme.text },
+                            ]}
+                          >
+                            {item.day}
+                            {isToday ? ' (Today)' : ''}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.scheduleTime,
+                              { color: isToday ? theme.primary : theme.subText },
+                            ]}
+                          >
+                            {item.hours}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+              </>
+            ) : !deepLoading ? (
+              <Text style={[styles.noDataText, styles.hoursEmptyText, { color: theme.subText }]}>
+                Opening hours not available
+              </Text>
+            ) : null}
+          </View>
+
           <View style={[styles.section, { backgroundColor: theme.card }]}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Amenities</Text>
             
@@ -383,6 +560,85 @@ const styles = StyleSheet.create({
     fontFamily: 'Syne-Regular',
     color: '#64748b',
     fontStyle: 'italic',
+  },
+  hoursCard: {
+    borderWidth: 1,
+    padding: 16,
+  },
+  hoursCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  hoursIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hoursHeaderText: {
+    flex: 1,
+  },
+  hoursCardTitle: {
+    fontSize: 15,
+    fontFamily: 'Syne-Bold',
+    letterSpacing: -0.2,
+  },
+  hoursCardSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  hoursTodayValue: {
+    fontFamily: 'Syne-Bold',
+    fontVariant: ['tabular-nums'],
+  },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  statusPillText: {
+    fontSize: 11.5,
+    fontFamily: 'Syne-Bold',
+  },
+  hoursTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    marginTop: 12,
+  },
+  hoursToggleText: {
+    fontSize: 13,
+    fontFamily: 'Syne-Bold',
+  },
+  scheduleContainer: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 4,
+  },
+  scheduleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+  },
+  scheduleDay: {
+    fontSize: 13,
+    fontFamily: 'Syne-Bold',
+  },
+  scheduleTime: {
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  hoursEmptyText: {
+    marginTop: 12,
   },
   ctaContainer: {
     marginTop: 10,
