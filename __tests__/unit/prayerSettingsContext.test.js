@@ -95,4 +95,50 @@ describe('PrayerSettingsContext Unit Tests', () => {
     scheduleSpy.mockRestore();
     cancelSpy.mockRestore();
   });
+
+  it('sets enabled to false and minutes to 0 without clamping when 0 is selected', async () => {
+    const { result } = renderHook(() => usePrayerSettings(), {
+      wrapper: PrayerSettingsProvider,
+    });
+
+    await waitFor(() => expect(result.current).not.toBeNull());
+
+    await act(async () => {
+      await result.current.updatePrayerPreReminder('Fajr', { minutes: 15 });
+    });
+
+    expect(result.current.notificationSettings.preReminders.Fajr).toEqual({
+      enabled: true,
+      minutes: 15,
+    });
+
+    await act(async () => {
+      await result.current.updatePrayerPreReminder('Fajr', { minutes: 0 });
+    });
+
+    expect(result.current.notificationSettings.preReminders.Fajr).toEqual({
+      enabled: false,
+      minutes: 0,
+    });
+
+    const stored = JSON.parse(await AsyncStorage.getItem('@muslimatlas_notification_settings'));
+    expect(stored.preReminders.Fajr).toEqual({ enabled: false, minutes: 0 });
+  });
+
+  it('enables pre-reminder when a positive minute value is passed', async () => {
+    const { result } = renderHook(() => usePrayerSettings(), {
+      wrapper: PrayerSettingsProvider,
+    });
+
+    await waitFor(() => expect(result.current).not.toBeNull());
+
+    await act(async () => {
+      await result.current.updatePrayerPreReminder('Asr', { minutes: 60 });
+    });
+
+    expect(result.current.notificationSettings.preReminders.Asr).toEqual({
+      enabled: true,
+      minutes: 60,
+    });
+  });
 });

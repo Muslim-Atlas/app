@@ -192,18 +192,33 @@ export const PrayerSettingsProvider = ({ children }) => {
   };
 
   const updatePrayerPreReminder = async (prayerName, preReminderData) => {
-    const current = notificationSettings.preReminders?.[prayerName] || { enabled: false, minutes: 15 };
+    const current = notificationSettings.preReminders?.[prayerName] || { enabled: false, minutes: 0 };
+    const hasMinutes = preReminderData.minutes != null;
+    const parsedMinutes = hasMinutes ? parseInt(preReminderData.minutes, 10) : current.minutes;
+
+    let updated;
+    if (hasMinutes && (parsedMinutes === 0 || Number.isNaN(parsedMinutes))) {
+      updated = { ...current, ...preReminderData, enabled: false, minutes: 0 };
+    } else if (hasMinutes) {
+      const clamped = Math.min(60, Math.max(5, parsedMinutes));
+      updated = {
+        ...current,
+        ...preReminderData,
+        enabled: preReminderData.enabled !== undefined ? preReminderData.enabled : true,
+        minutes: clamped,
+      };
+    } else {
+      updated = {
+        ...current,
+        ...preReminderData,
+      };
+    }
+
     const newSettings = {
       ...notificationSettings,
       preReminders: {
         ...notificationSettings.preReminders,
-        [prayerName]: {
-          ...current,
-          ...preReminderData,
-          minutes: preReminderData.minutes != null
-            ? Math.min(60, Math.max(5, parseInt(preReminderData.minutes, 10) || 15))
-            : current.minutes,
-        },
+        [prayerName]: updated,
       },
     };
     await setNotificationSettings(newSettings);

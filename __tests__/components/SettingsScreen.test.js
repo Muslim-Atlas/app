@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import SettingsScreen from '../../src/components/SettingsScreen';
 import { PrayerSettingsProvider } from '../../src/context/PrayerSettingsContext';
 import { ThemeProvider } from '../../src/context/ThemeContext';
@@ -99,6 +100,86 @@ describe('SettingsScreen Component Tests', () => {
 
     // Tap to select Kilometers (Metric)
     fireEvent.press(getByText('Kilometers (Metric)'));
+  });
+
+  it('shows None dropdown without a pre-reminder switch and handles legacy disabled state', async () => {
+    await AsyncStorage.setItem(
+      '@muslimatlas_notification_settings',
+      JSON.stringify({
+        enabled: true,
+        prayers: { Fajr: true, Dhuhr: true, Asr: true, Maghrib: true, Isha: true },
+        preReminders: {
+          Fajr: { enabled: false, minutes: 15 },
+          Dhuhr: { enabled: false, minutes: 0 },
+          Asr: { enabled: false, minutes: 15 },
+          Maghrib: { enabled: false, minutes: 15 },
+          Isha: { enabled: false, minutes: 15 },
+        },
+      })
+    );
+
+    const { getAllByRole, getAllByText, getByText } = renderSettings();
+
+    await waitFor(() => {
+      expect(getByText('Fajr')).toBeTruthy();
+      expect(getAllByText('None')).toHaveLength(5);
+    });
+
+    // Switches: Dark Mode (1) + Hanafi Asr (1) + Allow Notifications (1) + 5 Prayers (5) = 8
+    // No per-prayer pre-reminder switches should exist.
+    expect(getAllByRole('switch')).toHaveLength(8);
+  });
+
+  it('allows selecting 15 mins and then None in the pre-reminder dropdown modal', async () => {
+    await AsyncStorage.setItem(
+      '@muslimatlas_notification_settings',
+      JSON.stringify({
+        enabled: true,
+        prayers: { Fajr: true, Dhuhr: false, Asr: false, Maghrib: false, Isha: false },
+        preReminders: {
+          Fajr: { enabled: false, minutes: 15 },
+        },
+      })
+    );
+
+    const { getByText } = renderSettings();
+
+    await waitFor(() => {
+      expect(getByText('None')).toBeTruthy();
+    });
+
+    // Open Fajr pre-reminder modal
+    fireEvent.press(getByText('None'));
+
+    await waitFor(() => {
+      expect(getByText('Fajr Pre-Reminder')).toBeTruthy();
+      expect(getByText('15 mins before')).toBeTruthy();
+      expect(getByText('1 hour before')).toBeTruthy();
+    });
+
+    // Select 15 mins
+    fireEvent.press(getByText('15 mins before'));
+
+    await waitFor(() => {
+      expect(getByText('15 mins')).toBeTruthy();
+    });
+
+    // Re-open modal and select None
+    fireEvent.press(getByText('15 mins'));
+
+    await waitFor(() => {
+      expect(getByText('Fajr Pre-Reminder')).toBeTruthy();
+      expect(getByText('None')).toBeTruthy();
+    });
+
+    fireEvent.press(getByText('None'));
+
+    await waitFor(() => {
+      expect(getByText('None')).toBeTruthy();
+    });
+
+    const stored = JSON.parse(await AsyncStorage.getItem('@muslimatlas_notification_settings'));
+    expect(stored.preReminders.Fajr).toEqual({ enabled: false, minutes: 0 });
   });
 });
 
