@@ -20,6 +20,11 @@ describe('calculateQiblaBearing', () => {
     expect(bearing).toBeCloseTo(142.4, 0);
   });
 
+  it('rejects the exact Kaaba and antipode coordinates', () => {
+    expect(() => calculateQiblaBearing(21.4225, 39.8262)).toThrow(RangeError);
+    expect(() => calculateQiblaBearing(-21.4225, -140.1738)).toThrow(RangeError);
+  });
+
   it.each([
     [91, 0],
     [0, -181],
@@ -63,6 +68,11 @@ describe('getAlignmentStatus', () => {
 
   it('allows a custom alignment tolerance', () => {
     expect(getAlignmentStatus(100, 106, 6)).toBe('aligned');
+  });
+
+  it('handles decimal tolerance boundaries without floating-point roundoff errors', () => {
+    expect(getAlignmentStatus(0, 0.1, 0.1)).toBe('aligned');
+    expect(getAlignmentStatus(0, 0.101, 0.1)).toBe('right');
   });
 
   it.each([Number.NaN, -1, 181])('rejects invalid alignment tolerance %s', (tolerance) => {
