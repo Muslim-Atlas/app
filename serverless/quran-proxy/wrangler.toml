@@ -1,0 +1,9 @@
+name = "muslim-atlas-quran-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Replace this with a unique positive integer in the Cloudflare account before deploy.
+[[ratelimits]]
+name = "QURAN_RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
