@@ -14,11 +14,17 @@ import { Syne_400Regular, Syne_700Bold } from '@expo-google-fonts/syne';
 import HomeScreen from './src/screens/HomeScreen';
 import MapScreen from './src/screens/MapScreen';
 import SettingsScreen from './src/components/SettingsScreen';
+import QiblaScreen from './src/screens/QiblaScreen';
+import QuranScreen from './src/screens/QuranScreen';
+import PrayerTrackerScreen from './src/screens/PrayerTrackerScreen';
+import TasbihScreen from './src/screens/TasbihScreen';
 import { MosqueProvider } from './src/context/MosqueContext';
 import { AuthProvider } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { PreferencesProvider } from './src/context/PreferencesContext';
 import { PrayerSettingsProvider } from './src/context/PrayerSettingsContext';
+import { PrayerTrackerProvider } from './src/context/PrayerTrackerContext';
+import { TasbihProvider } from './src/context/TasbihContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ChangelogModal from './src/components/ChangelogModal';
 import UpdateAvailableModal from './src/components/UpdateAvailableModal';
@@ -116,6 +122,26 @@ const MainNavigator = () => {
           <Tab.Screen name="Home" component={HomeScreen} />
           <Tab.Screen name="Map" component={MapScreen} />
           <Tab.Screen name="Settings" component={SettingsScreen} />
+          <Tab.Screen
+            name="Qibla"
+            component={QiblaScreen}
+            options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+          />
+          <Tab.Screen
+            name="Quran"
+            component={QuranScreen}
+            options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+          />
+          <Tab.Screen
+            name="Tracker"
+            component={PrayerTrackerScreen}
+            options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+          />
+          <Tab.Screen
+            name="Tasbih"
+            component={TasbihScreen}
+            options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+          />
         </Tab.Navigator>
       </NavigationContainer>
       
@@ -154,9 +180,13 @@ export default function App() {
           <PrayerSettingsProvider>
             <AuthProvider>
               <MosqueProvider>
-                <SafeAreaProvider>
-                  <MainNavigator />
-                </SafeAreaProvider>
+                <PrayerTrackerProvider>
+                  <TasbihProvider>
+                    <SafeAreaProvider>
+                      <MainNavigator />
+                    </SafeAreaProvider>
+                  </TasbihProvider>
+                </PrayerTrackerProvider>
               </MosqueProvider>
             </AuthProvider>
           </PrayerSettingsProvider>

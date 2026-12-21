@@ -500,10 +500,10 @@ export default function HomeScreen({ navigation }) {
   }
 
   const utilities = [
-    { id: 'qibla', title: 'Qibla', image: require('../../assets/icons/qibla.png'), action: () => Alert.alert('Coming Soon', 'Qibla compass is under development.') },
-    { id: 'quran', title: 'Quran', image: require('../../assets/icons/quran.png'), action: () => Alert.alert('Coming Soon', 'Quran reading features are under development.') },
-    { id: 'tracker', title: 'Tracker', image: require('../../assets/icons/tracker.png'), action: () => Alert.alert('Coming Soon', 'Track your daily prayers in an upcoming update.') },
-    { id: 'tasbih', title: 'Tasbih', image: require('../../assets/icons/tasbih.png'), action: () => Alert.alert('Coming Soon', 'Digital Tasbih counter coming soon.') },
+    { id: 'qibla', title: 'Qibla', image: require('../../assets/icons/qibla.png'), action: () => navigation.navigate('Qibla') },
+    { id: 'quran', title: 'Quran', image: require('../../assets/icons/quran.png'), action: () => navigation.navigate('Quran') },
+    { id: 'tracker', title: 'Tracker', image: require('../../assets/icons/tracker.png'), action: () => navigation.navigate('Tracker') },
+    { id: 'tasbih', title: 'Tasbih', image: require('../../assets/icons/tasbih.png'), action: () => navigation.navigate('Tasbih') },
   ];
 
   const utilityShadow = { 
