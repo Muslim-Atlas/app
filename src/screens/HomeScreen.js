@@ -38,6 +38,10 @@ export default function HomeScreen({ navigation }) {
   const [apiTimings, setApiTimings] = useState(null);
   const [selectedDateOffset, setSelectedDateOffset] = useState(0);
   const [dayPickerVisible, setDayPickerVisible] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1, 12, 0, 0);
+  });
 
   // Real-time tick for prayer logic & UI clock
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -161,19 +165,41 @@ export default function HomeScreen({ navigation }) {
     [currentYear, currentMonth, currentDay, selectedDateOffset]
   );
 
-  const dayPickerOptions = useMemo(() => {
-    const base = new Date(currentYear, currentMonth, currentDay, 12, 0, 0);
-    const items = [];
-    for (let offset = MIN_DAY_OFFSET; offset <= MAX_DAY_OFFSET; offset += 1) {
-      const date = addDaysToDate(base, offset);
-      items.push({
+  const calendarData = useMemo(() => {
+    const todayNoon = new Date(currentYear, currentMonth, currentDay, 12, 0, 0);
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDay = new Date(year, month, 1, 12, 0, 0);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    // Monday-first column index: Sun(0)->6, Mon(1)->0, ..., Sat(6)->5
+    const startOffset = (firstDay.getDay() + 6) % 7;
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i += 1) {
+      cells.push({ key: `empty-${i}`, empty: true });
+    }
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const cellDate = new Date(year, month, day, 12, 0, 0);
+      const offset = Math.round((cellDate.getTime() - todayNoon.getTime()) / 86400000);
+      const inRange = offset >= MIN_DAY_OFFSET && offset <= MAX_DAY_OFFSET;
+      cells.push({
+        key: `${year}-${month}-${day}`,
+        empty: false,
+        day,
         offset,
-        label: formatDayNavLabel(date, offset),
-        sublabel: formatGregorianDate(date),
+        inRange,
+        isToday: offset === 0,
+        isSelected: offset === selectedDateOffset,
       });
     }
-    return items;
-  }, [currentYear, currentMonth, currentDay]);
+
+    const monthLabel = calendarMonth.toLocaleDateString('en-GB', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    return { monthLabel, cells };
+  }, [calendarMonth, currentYear, currentMonth, currentDay, selectedDateOffset]);
 
   const prayerRowPanResponder = useMemo(
     () =>
@@ -410,7 +436,10 @@ export default function HomeScreen({ navigation }) {
               hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
               activeOpacity={0.75}
               style={styles.dayNavPillLabelBtn}
-              onPress={() => setDayPickerVisible(true)}
+              onPress={() => {
+                setCalendarMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1, 12, 0, 0));
+                setDayPickerVisible(true);
+              }}
             >
               <Text style={styles.dayNavLabel} testID="prayer-day-label" numberOfLines={1}>
                 {dayNavLabel}
@@ -487,56 +516,111 @@ export default function HomeScreen({ navigation }) {
               ]}
               onPress={() => {}}
             >
-              <View style={styles.dayPickerHeader}>
-                <Text style={[styles.dayPickerTitle, { color: theme.text }]}>Select Day</Text>
-                {!isTodaySelected && (
-                  <TouchableOpacity
-                    testID="prayer-day-reset"
-                    accessibilityRole="button"
-                    accessibilityLabel="Return to today"
-                    onPress={() => {
-                      setSelectedDateOffset(0);
-                      setDayPickerVisible(false);
-                    }}
-                    style={[styles.dayPickerResetBtn, { backgroundColor: theme.primary }]}
-                  >
-                    <Text style={styles.dayPickerResetText}>Today</Text>
-                  </TouchableOpacity>
-                )}
+              <View style={styles.calendarHeader}>
+                <TouchableOpacity
+                  testID="calendar-prev-month"
+                  accessibilityRole="button"
+                  accessibilityLabel="Previous month"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() =>
+                    setCalendarMonth(
+                      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1, 12, 0, 0)
+                    )
+                  }
+                  style={styles.calendarArrowBtn}
+                >
+                  <Ionicons name="chevron-back" size={18} color={theme.text} />
+                </TouchableOpacity>
+                <Text style={[styles.calendarMonthTitle, { color: theme.text }]}>
+                  {calendarData.monthLabel}
+                </Text>
+                <TouchableOpacity
+                  testID="calendar-next-month"
+                  accessibilityRole="button"
+                  accessibilityLabel="Next month"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() =>
+                    setCalendarMonth(
+                      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1, 12, 0, 0)
+                    )
+                  }
+                  style={styles.calendarArrowBtn}
+                >
+                  <Ionicons name="chevron-forward" size={18} color={theme.text} />
+                </TouchableOpacity>
               </View>
-              <ScrollView style={styles.dayPickerList} showsVerticalScrollIndicator={false}>
-                {dayPickerOptions.map((item) => {
-                  const selected = item.offset === selectedDateOffset;
+
+              <View style={styles.calendarWeekRow}>
+                {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, idx) => (
+                  <Text
+                    key={`wd-${idx}`}
+                    style={[styles.calendarWeekLabel, { color: theme.textSecondary }]}
+                  >
+                    {d}
+                  </Text>
+                ))}
+              </View>
+
+              <View style={styles.calendarGrid}>
+                {calendarData.cells.map((cell) => {
+                  if (cell.empty) {
+                    return <View key={cell.key} style={styles.calendarCell} />;
+                  }
                   return (
                     <TouchableOpacity
-                      key={item.offset}
-                      testID={`prayer-day-option-${item.offset}`}
+                      key={cell.key}
+                      testID={`prayer-day-option-${cell.offset}`}
                       accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.dayPickerOption,
-                        selected && { backgroundColor: theme.prayerCardActiveBg },
-                      ]}
+                      accessibilityState={{ selected: cell.isSelected, disabled: !cell.inRange }}
+                      disabled={!cell.inRange}
                       onPress={() => {
-                        setSelectedDateOffset(item.offset);
+                        setSelectedDateOffset(cell.offset);
                         setDayPickerVisible(false);
                       }}
+                      style={styles.calendarCell}
                     >
-                      <Text
+                      <View
                         style={[
-                          styles.dayPickerOptionLabel,
-                          { color: selected ? theme.primary : theme.text },
+                          styles.calendarDayCircle,
+                          cell.isToday && !cell.isSelected && {
+                            borderWidth: 1.5,
+                            borderColor: theme.primary,
+                          },
+                          cell.isSelected && {
+                            backgroundColor: theme.primary,
+                          },
                         ]}
                       >
-                        {item.label}
-                      </Text>
-                      <Text style={[styles.dayPickerOptionSub, { color: theme.textSecondary }]}>
-                        {item.sublabel}
-                      </Text>
+                        <Text
+                          style={[
+                            styles.calendarDayText,
+                            { color: theme.text },
+                            !cell.inRange && styles.calendarDayTextDisabled,
+                            cell.isSelected && styles.calendarDayTextSelected,
+                          ]}
+                        >
+                          {cell.day}
+                        </Text>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}
-              </ScrollView>
+              </View>
+
+              {!isTodaySelected && (
+                <TouchableOpacity
+                  testID="prayer-day-reset"
+                  accessibilityRole="button"
+                  accessibilityLabel="Reset to Today"
+                  onPress={() => {
+                    setSelectedDateOffset(0);
+                    setDayPickerVisible(false);
+                  }}
+                  style={[styles.calendarResetBtn, { backgroundColor: theme.primary }]}
+                >
+                  <Text style={styles.dayPickerResetText}>Reset to Today</Text>
+                </TouchableOpacity>
+              )}
             </Pressable>
           </Pressable>
         </Modal>
@@ -960,8 +1044,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
     paddingHorizontal: 4,
     paddingVertical: 3,
     gap: 4,
@@ -1016,27 +1098,70 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   dayPickerResetText: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: 'Syne-Bold',
     color: '#FFFFFF',
   },
-  dayPickerList: {
-    maxHeight: 320,
-  },
-  dayPickerOption: {
+  calendarHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    marginBottom: 12,
   },
-  dayPickerOptionLabel: {
-    fontSize: 14,
+  calendarArrowBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarMonthTitle: {
+    fontSize: 15,
     fontFamily: 'Syne-Bold',
   },
-  dayPickerOptionSub: {
-    fontSize: 12,
+  calendarWeekRow: {
+    flexDirection: 'row',
+    marginBottom: 6,
+  },
+  calendarWeekLabel: {
+    width: '14.2857%',
+    textAlign: 'center',
+    fontSize: 11,
+    fontFamily: 'Syne-Bold',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarCell: {
+    width: '14.2857%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayText: {
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  calendarDayTextDisabled: {
+    opacity: 0.28,
+  },
+  calendarDayTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
+  },
+  calendarResetBtn: {
+    marginTop: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: 'center',
   },
   countdownLiveLabel: {
     fontSize: 11,

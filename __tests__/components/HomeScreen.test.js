@@ -292,7 +292,7 @@ describe('HomeScreen prayer day navigation (MA-16)', () => {
       expect(getByTestId('prayer-day-label')).toHaveTextContent('Tomorrow');
     });
 
-    // Open overlay picker and reset to Today
+    // Open calendar picker and reset to Today
     fireEvent.press(getByTestId('prayer-day-picker-trigger'));
     await waitFor(() => {
       expect(getByTestId('prayer-day-reset')).toBeTruthy();
@@ -302,16 +302,22 @@ describe('HomeScreen prayer day navigation (MA-16)', () => {
       expect(getByTestId('prayer-day-label')).toHaveTextContent('Today');
     }, { timeout: 5000 });
 
-    // Jump directly to -7 via picker -> prev button disabled
+    // Jump directly to -7 via calendar picker -> prev button disabled
     fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    if (!queryByTestId('prayer-day-option--7')) {
+      fireEvent.press(getByTestId('calendar-prev-month'));
+    }
     fireEvent.press(getByTestId('prayer-day-option--7'));
     await waitFor(() => {
       expect(getByTestId('prayer-day-prev').props.accessibilityState.disabled).toBe(true);
       expect(getByTestId('prayer-day-next').props.accessibilityState.disabled).toBe(false);
     });
 
-    // Jump directly to +14 via picker -> next button disabled
+    // Jump directly to +14 via calendar picker -> next button disabled
     fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    if (!queryByTestId('prayer-day-option-14')) {
+      fireEvent.press(getByTestId('calendar-next-month'));
+    }
     fireEvent.press(getByTestId('prayer-day-option-14'));
     await waitFor(() => {
       expect(getByTestId('prayer-day-next').props.accessibilityState.disabled).toBe(true);
