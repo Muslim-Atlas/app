@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, Image, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState } from 'react-native';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { View, Text, Image, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState, PanResponder, Modal, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { MosqueContext } from '../context/MosqueContext';
@@ -7,6 +7,15 @@ import { useTheme } from '../context/ThemeContext';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { calculatePrayerTimes, adjustTimeString } from '../utils/prayerEngine';
+import {
+  MIN_DAY_OFFSET,
+  MAX_DAY_OFFSET,
+  clampDayOffset,
+  addDaysToDate,
+  formatHijriDate,
+  formatGregorianDate,
+  formatDayNavLabel,
+} from '../utils/prayerDayNav';
 import { usePrayerSettings } from '../context/PrayerSettingsContext';
 import { updateAppWidgets } from '../../widget-task-handler';
 import {
@@ -23,10 +32,16 @@ export default function HomeScreen({ navigation }) {
   const [location, setLocation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
-  const [prayerTimes, setPrayerTimes] = useState(null);
+  const [todayPrayerTimes, setTodayPrayerTimes] = useState(null);
   const [prayerDate, setPrayerDate] = useState(null);
   const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [apiTimings, setApiTimings] = useState(null);
+  const [selectedDateOffset, setSelectedDateOffset] = useState(0);
+  const [dayPickerVisible, setDayPickerVisible] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1, 12, 0, 0);
+  });
 
   // Real-time tick for prayer logic & UI clock
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -105,7 +120,7 @@ export default function HomeScreen({ navigation }) {
         timeZone: timezone,
         apiTimings,
       });
-      setPrayerTimes(times);
+      setTodayPrayerTimes(times);
       updateAppWidgets().catch(console.error);
     }
   }, [location, userLocation, asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timezone, apiTimings, currentTime.getDate()]);
@@ -136,6 +151,103 @@ export default function HomeScreen({ navigation }) {
   const activeCoords = location?.coords || userLocation?.coords;
   const activeLat = activeCoords?.latitude ?? null;
   const activeLng = activeCoords?.longitude ?? null;
+
+  const currentYear = currentTime.getFullYear();
+  const currentMonth = currentTime.getMonth();
+  const currentDay = currentTime.getDate();
+
+  const isTodaySelected = selectedDateOffset === 0;
+  const isAtMinDay = selectedDateOffset <= MIN_DAY_OFFSET;
+  const isAtMaxDay = selectedDateOffset >= MAX_DAY_OFFSET;
+
+  const selectedDate = useMemo(
+    () => addDaysToDate(new Date(currentYear, currentMonth, currentDay, 12, 0, 0), selectedDateOffset),
+    [currentYear, currentMonth, currentDay, selectedDateOffset]
+  );
+
+  const calendarData = useMemo(() => {
+    const todayNoon = new Date(currentYear, currentMonth, currentDay, 12, 0, 0);
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDay = new Date(year, month, 1, 12, 0, 0);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    // Monday-first column index: Sun(0)->6, Mon(1)->0, ..., Sat(6)->5
+    const startOffset = (firstDay.getDay() + 6) % 7;
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i += 1) {
+      cells.push({ key: `empty-${i}`, empty: true });
+    }
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const cellDate = new Date(year, month, day, 12, 0, 0);
+      const offset = Math.round((cellDate.getTime() - todayNoon.getTime()) / 86400000);
+      const inRange = offset >= MIN_DAY_OFFSET && offset <= MAX_DAY_OFFSET;
+      cells.push({
+        key: `${year}-${month}-${day}`,
+        empty: false,
+        day,
+        offset,
+        inRange,
+        isToday: offset === 0,
+        isSelected: offset === selectedDateOffset,
+      });
+    }
+
+    const monthLabel = calendarMonth.toLocaleDateString('en-GB', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    return { monthLabel, cells };
+  }, [calendarMonth, currentYear, currentMonth, currentDay, selectedDateOffset]);
+
+  const prayerRowPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gestureState) =>
+          Math.abs(gestureState.dx) > 12 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+        onPanResponderRelease: (_evt, gestureState) => {
+          if (gestureState.dx <= -35) {
+            setSelectedDateOffset((prev) => clampDayOffset(prev + 1));
+          } else if (gestureState.dx >= 35) {
+            setSelectedDateOffset((prev) => clampDayOffset(prev - 1));
+          }
+        },
+      }),
+    []
+  );
+
+  // Strictly separate todayPrayerTimes (countdown) from displayedPrayerTimes (card).
+  // For non-today dates, pass apiTimings: null so adhan computes accurate Sunrise/Maghrib
+  // instead of reusing today's API timings in LondonUnifiedDefault mode.
+  const displayedPrayerTimes = useMemo(() => {
+    if (isTodaySelected) {
+      return todayPrayerTimes;
+    }
+    if (activeLat == null || activeLng == null) {
+      return null;
+    }
+    return calculatePrayerTimes(activeLat, activeLng, selectedDate, {
+      asrMethod,
+      prayerOffsets,
+      calculationMethod,
+      highLatitudeRule,
+      timeZone: timezone,
+      apiTimings: null,
+    });
+  }, [
+    isTodaySelected,
+    todayPrayerTimes,
+    activeLat,
+    activeLng,
+    selectedDate,
+    asrMethod,
+    prayerOffsets,
+    calculationMethod,
+    highLatitudeRule,
+    timezone,
+  ]);
 
   useEffect(() => {
     if (!notificationSettings?.enabled) {
@@ -208,27 +320,28 @@ export default function HomeScreen({ navigation }) {
         timeZone: timezone,
         apiTimings: (data?.data?.timings) || apiTimings,
       });
-      setPrayerTimes(times);
+      setTodayPrayerTimes(times);
     }
   };
 
   const renderPrayerCard = () => {
-    if (!prayerTimes) return null;
+    if (!displayedPrayerTimes) return null;
 
-    // In 'LondonUnifiedDefault' mode use Google API Sunrise/Maghrib WITH user manual corrections; otherwise use pure adhan values
-    const activeSunrise = (calculationMethod === 'LondonUnifiedDefault' && apiTimings?.Sunrise)
+    // In 'LondonUnifiedDefault' mode use Google API Sunrise/Maghrib WITH user manual corrections ONLY for today;
+    // for other dates use pure adhan values calculated offline for selectedDate.
+    const activeSunrise = (isTodaySelected && calculationMethod === 'LondonUnifiedDefault' && apiTimings?.Sunrise)
       ? adjustTimeString(apiTimings.Sunrise, prayerOffsets?.Sunrise || 0)
-      : (prayerTimes.Sunrise ? prayerTimes.Sunrise.split(' ')[0] : '--:--');
-    const activeMaghrib = (calculationMethod === 'LondonUnifiedDefault' && apiTimings?.Maghrib)
+      : (displayedPrayerTimes.Sunrise ? displayedPrayerTimes.Sunrise.split(' ')[0] : '--:--');
+    const activeMaghrib = (isTodaySelected && calculationMethod === 'LondonUnifiedDefault' && apiTimings?.Maghrib)
       ? adjustTimeString(apiTimings.Maghrib, prayerOffsets?.Maghrib || 0)
-      : (prayerTimes.Maghrib ? prayerTimes.Maghrib.split(' ')[0] : '--:--');
+      : (displayedPrayerTimes.Maghrib ? displayedPrayerTimes.Maghrib.split(' ')[0] : '--:--');
 
     const prayers = [
-      { name: 'Fajr', time: prayerTimes.Fajr },
-      { name: 'Dhuhr', time: prayerTimes.Dhuhr },
-      { name: 'Asr', time: prayerTimes.Asr },
+      { name: 'Fajr', time: displayedPrayerTimes.Fajr },
+      { name: 'Dhuhr', time: displayedPrayerTimes.Dhuhr },
+      { name: 'Asr', time: displayedPrayerTimes.Asr },
       { name: 'Maghrib', time: activeMaghrib },
-      { name: 'Isha', time: prayerTimes.Isha }
+      { name: 'Isha', time: displayedPrayerTimes.Isha }
     ];
 
     const currentMs = currentTime.getHours() * 60 + currentTime.getMinutes();
@@ -240,19 +353,24 @@ export default function HomeScreen({ navigation }) {
         return (isNaN(h) || isNaN(m)) ? 0 : h * 60 + m;
     };
 
-    const fajrMs = getMs(prayerTimes.Fajr);
-    const sunriseMs = getMs(activeSunrise);
-    const dhuhrMs = getMs(prayerTimes.Dhuhr);
-    const asrMs = getMs(prayerTimes.Asr);
+    const fajrMs = getMs(displayedPrayerTimes.Fajr);
+    const dhuhrMs = getMs(displayedPrayerTimes.Dhuhr);
+    const asrMs = getMs(displayedPrayerTimes.Asr);
     const maghribMs = getMs(activeMaghrib);
-    const ishaMs = getMs(prayerTimes.Isha);
+    const ishaMs = getMs(displayedPrayerTimes.Isha);
 
     let activeIndex = -1;
-    if (currentMs >= fajrMs && currentMs < dhuhrMs) activeIndex = 0;
-    else if (currentMs >= dhuhrMs && currentMs < asrMs) activeIndex = 1;
-    else if (currentMs >= asrMs && currentMs < maghribMs) activeIndex = 2;
-    else if (currentMs >= maghribMs && currentMs < ishaMs) activeIndex = 3;
-    else if (currentMs >= ishaMs || currentMs < fajrMs) activeIndex = 4;
+    if (isTodaySelected) {
+      if (currentMs >= fajrMs && currentMs < dhuhrMs) activeIndex = 0;
+      else if (currentMs >= dhuhrMs && currentMs < asrMs) activeIndex = 1;
+      else if (currentMs >= asrMs && currentMs < maghribMs) activeIndex = 2;
+      else if (currentMs >= maghribMs && currentMs < ishaMs) activeIndex = 3;
+      else if (currentMs >= ishaMs || currentMs < fajrMs) activeIndex = 4;
+    }
+
+    const previewHijri = isTodaySelected ? null : formatHijriDate(selectedDate);
+    const previewGregorian = isTodaySelected ? null : formatGregorianDate(selectedDate);
+    const dayNavLabel = formatDayNavLabel(selectedDate, selectedDateOffset);
 
     return (
       <LinearGradient 
@@ -270,10 +388,15 @@ export default function HomeScreen({ navigation }) {
                 <Ionicons name="location-sharp" size={13} color="#FFFFFF" /> {userLocationName}
               </Text>
             ) : null}
-            {prayerDate && (
+            {isTodaySelected && prayerDate && (
               <Text style={styles.prayerCardDate}>
                 {prayerDate.hijri?.day} {prayerDate.hijri?.month?.en} {prayerDate.hijri?.year} AH
                 {'\n'}{prayerDate.gregorian?.day} {prayerDate.gregorian?.month?.en}
+              </Text>
+            )}
+            {!isTodaySelected && (
+              <Text style={styles.prayerCardDate} testID="prayer-preview-date">
+                {previewHijri ? `${previewHijri}\n` : ''}{previewGregorian}
               </Text>
             )}
           </View>
@@ -289,9 +412,62 @@ export default function HomeScreen({ navigation }) {
           </View>
         </View>
 
-        <View style={[styles.prayerCardDivider, { backgroundColor: 'rgba(255,255,255,0.2)' }]} />
+        <View style={styles.dayNavDividerRow}>
+          <View style={[styles.dayNavDividerLine, { backgroundColor: 'rgba(255,255,255,0.2)' }]} />
+          <View style={[styles.dayNavPill, { backgroundColor: theme.prayerCardPillBg }]}>
+            <TouchableOpacity
+              testID="prayer-day-prev"
+              accessibilityRole="button"
+              accessibilityLabel="Previous day"
+              accessibilityState={{ disabled: isAtMinDay }}
+              disabled={isAtMinDay}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
+              activeOpacity={0.75}
+              style={[styles.dayNavPillButton, isAtMinDay && styles.dayNavPillButtonDisabled]}
+              onPress={() => setSelectedDateOffset((prev) => clampDayOffset(prev - 1))}
+            >
+              <Ionicons name="chevron-back" size={14} color="#FFFFFF" />
+            </TouchableOpacity>
 
-        <View style={styles.prayerRow}>
+            <TouchableOpacity
+              testID="prayer-day-picker-trigger"
+              accessibilityRole="button"
+              accessibilityLabel={`Select day, currently ${dayNavLabel}`}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+              activeOpacity={0.75}
+              style={styles.dayNavPillLabelBtn}
+              onPress={() => {
+                setCalendarMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1, 12, 0, 0));
+                setDayPickerVisible(true);
+              }}
+            >
+              <Text style={styles.dayNavLabel} testID="prayer-day-label" numberOfLines={1}>
+                {dayNavLabel}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="prayer-day-next"
+              accessibilityRole="button"
+              accessibilityLabel="Next day"
+              accessibilityState={{ disabled: isAtMaxDay }}
+              disabled={isAtMaxDay}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+              activeOpacity={0.75}
+              style={[styles.dayNavPillButton, isAtMaxDay && styles.dayNavPillButtonDisabled]}
+              onPress={() => setSelectedDateOffset((prev) => clampDayOffset(prev + 1))}
+            >
+              <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          <View style={[styles.dayNavDividerLine, { backgroundColor: 'rgba(255,255,255,0.2)' }]} />
+        </View>
+
+        <View
+          testID="prayer-row"
+          style={styles.prayerRow}
+          {...prayerRowPanResponder.panHandlers}
+        >
           {prayers.map((p, i) => {
             const isActive = i === activeIndex;
             return (
@@ -321,12 +497,139 @@ export default function HomeScreen({ navigation }) {
             );
           })}
         </View>
+
+        <Modal
+          visible={dayPickerVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setDayPickerVisible(false)}
+        >
+          <Pressable
+            testID="prayer-day-picker-backdrop"
+            style={styles.dayPickerBackdrop}
+            onPress={() => setDayPickerVisible(false)}
+          >
+            <Pressable
+              style={[
+                styles.dayPickerSheet,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+              onPress={() => {}}
+            >
+              <View style={styles.calendarHeader}>
+                <TouchableOpacity
+                  testID="calendar-prev-month"
+                  accessibilityRole="button"
+                  accessibilityLabel="Previous month"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() =>
+                    setCalendarMonth(
+                      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1, 12, 0, 0)
+                    )
+                  }
+                  style={styles.calendarArrowBtn}
+                >
+                  <Ionicons name="chevron-back" size={18} color={theme.text} />
+                </TouchableOpacity>
+                <Text style={[styles.calendarMonthTitle, { color: theme.text }]}>
+                  {calendarData.monthLabel}
+                </Text>
+                <TouchableOpacity
+                  testID="calendar-next-month"
+                  accessibilityRole="button"
+                  accessibilityLabel="Next month"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() =>
+                    setCalendarMonth(
+                      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1, 12, 0, 0)
+                    )
+                  }
+                  style={styles.calendarArrowBtn}
+                >
+                  <Ionicons name="chevron-forward" size={18} color={theme.text} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.calendarWeekRow}>
+                {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, idx) => (
+                  <Text
+                    key={`wd-${idx}`}
+                    style={[styles.calendarWeekLabel, { color: theme.textSecondary }]}
+                  >
+                    {d}
+                  </Text>
+                ))}
+              </View>
+
+              <View style={styles.calendarGrid}>
+                {calendarData.cells.map((cell) => {
+                  if (cell.empty) {
+                    return <View key={cell.key} style={styles.calendarCell} />;
+                  }
+                  return (
+                    <TouchableOpacity
+                      key={cell.key}
+                      testID={`prayer-day-option-${cell.offset}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: cell.isSelected, disabled: !cell.inRange }}
+                      disabled={!cell.inRange}
+                      onPress={() => {
+                        setSelectedDateOffset(cell.offset);
+                        setDayPickerVisible(false);
+                      }}
+                      style={styles.calendarCell}
+                    >
+                      <View
+                        style={[
+                          styles.calendarDayCircle,
+                          cell.isToday && !cell.isSelected && {
+                            borderWidth: 1.5,
+                            borderColor: theme.primary,
+                          },
+                          cell.isSelected && {
+                            backgroundColor: theme.primary,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.calendarDayText,
+                            { color: theme.text },
+                            !cell.inRange && styles.calendarDayTextDisabled,
+                            cell.isSelected && styles.calendarDayTextSelected,
+                          ]}
+                        >
+                          {cell.day}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {!isTodaySelected && (
+                <TouchableOpacity
+                  testID="prayer-day-reset"
+                  accessibilityRole="button"
+                  accessibilityLabel="Reset to Today"
+                  onPress={() => {
+                    setSelectedDateOffset(0);
+                    setDayPickerVisible(false);
+                  }}
+                  style={[styles.calendarResetBtn, { backgroundColor: theme.primary }]}
+                >
+                  <Text style={styles.dayPickerResetText}>Reset to Today</Text>
+                </TouchableOpacity>
+              )}
+            </Pressable>
+          </Pressable>
+        </Modal>
       </LinearGradient>
     );
   };
 
   const renderCountdownCard = () => {
-    if (!prayerTimes) return null;
+    if (!todayPrayerTimes) return null;
 
     const getMs = (timeString) => {
       if (!timeString) return 0;
@@ -338,14 +641,14 @@ export default function HomeScreen({ navigation }) {
 
     const activeMaghrib = (calculationMethod === 'LondonUnifiedDefault' && apiTimings?.Maghrib)
       ? adjustTimeString(apiTimings.Maghrib, prayerOffsets?.Maghrib || 0)
-      : (prayerTimes.Maghrib ? prayerTimes.Maghrib.split(' ')[0] : '--:--');
+      : (todayPrayerTimes.Maghrib ? todayPrayerTimes.Maghrib.split(' ')[0] : '--:--');
     
     const currentMs = currentTime.getHours() * 60 + currentTime.getMinutes();
-    const fajrMs = getMs(prayerTimes.Fajr);
-    const dhuhrMs = getMs(prayerTimes.Dhuhr);
-    const asrMs = getMs(prayerTimes.Asr);
+    const fajrMs = getMs(todayPrayerTimes.Fajr);
+    const dhuhrMs = getMs(todayPrayerTimes.Dhuhr);
+    const asrMs = getMs(todayPrayerTimes.Asr);
     const maghribMs = getMs(activeMaghrib);
-    const ishaMs = getMs(prayerTimes.Isha);
+    const ishaMs = getMs(todayPrayerTimes.Isha);
 
     let nextName = '';
     let nextMs = 0;
@@ -448,9 +751,14 @@ export default function HomeScreen({ navigation }) {
         />
         <View style={styles.countdownRow}>
           <View style={styles.countdownTextCol}>
-            <Text style={[styles.countdownNextName, { color: '#ffffff' }]}>
+            <Text style={[styles.countdownNextName, { color: '#ffffff' }]} testID="countdown-next-prayer">
               {nextName} <Text style={[styles.countdownStartsIn, { color: 'rgba(255, 255, 255, 0.7)' }]}>starts in</Text>
             </Text>
+            {!isTodaySelected && (
+              <Text style={styles.countdownLiveLabel} testID="countdown-live-label">
+                Live for today
+              </Text>
+            )}
           </View>
           
           <View style={styles.countdownGrid}>
@@ -541,7 +849,7 @@ export default function HomeScreen({ navigation }) {
           <Text style={[styles.headerTitle, { color: theme.text }]}>Muslim Atlas</Text>
         </View>
 
-        {prayerTimes && (
+        {(displayedPrayerTimes || todayPrayerTimes) && (
           <View style={styles.prayerTimesContainer}>
             {renderPrayerCard()}
             <View style={{ height: 1, backgroundColor: 'rgba(255, 255, 255, 0.12)' }} />
@@ -722,6 +1030,145 @@ const styles = StyleSheet.create({
   prayerNameActive: { color: '#FFFFFF' },
   prayerTime: { fontSize: 14, fontWeight: 'bold', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
   prayerTimeActive: { color: '#FFFFFF', fontSize: 14.5, fontWeight: 'bold', fontVariant: ['tabular-nums'] },
+  dayNavDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 12,
+    gap: 8,
+  },
+  dayNavDividerLine: {
+    flex: 1,
+    height: 1,
+  },
+  dayNavPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    paddingHorizontal: 4,
+    paddingVertical: 3,
+    gap: 4,
+  },
+  dayNavPillButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayNavPillButtonDisabled: {
+    opacity: 0.32,
+  },
+  dayNavPillLabelBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  dayNavLabel: {
+    fontSize: 12,
+    fontFamily: 'Syne-Bold',
+    color: '#FFFFFF',
+  },
+  dayPickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  dayPickerSheet: {
+    width: '100%',
+    maxWidth: 320,
+    maxHeight: '65%',
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  dayPickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  dayPickerTitle: {
+    fontSize: 16,
+    fontFamily: 'Syne-Bold',
+  },
+  dayPickerResetBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  dayPickerResetText: {
+    fontSize: 13,
+    fontFamily: 'Syne-Bold',
+    color: '#FFFFFF',
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  calendarArrowBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarMonthTitle: {
+    fontSize: 15,
+    fontFamily: 'Syne-Bold',
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+    marginBottom: 6,
+  },
+  calendarWeekLabel: {
+    width: '14.2857%',
+    textAlign: 'center',
+    fontSize: 11,
+    fontFamily: 'Syne-Bold',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarCell: {
+    width: '14.2857%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayText: {
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  calendarDayTextDisabled: {
+    opacity: 0.28,
+  },
+  calendarDayTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
+  },
+  calendarResetBtn: {
+    marginTop: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  countdownLiveLabel: {
+    fontSize: 11,
+    fontFamily: 'Syne-Bold',
+    color: 'rgba(255, 255, 255, 0.78)',
+    marginTop: 2,
+  },
   
   primaryStack: {
     paddingHorizontal: 20,

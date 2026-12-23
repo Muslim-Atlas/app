@@ -1,12 +1,13 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, waitFor } from '@testing-library/react-native';
+import { render, waitFor, fireEvent } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import HomeScreen from '../../src/screens/HomeScreen';
 import { MosqueContext } from '../../src/context/MosqueContext';
 import { ThemeProvider } from '../../src/context/ThemeContext';
 import { PrayerSettingsProvider } from '../../src/context/PrayerSettingsContext';
+import * as prayerEngine from '../../src/utils/prayerEngine';
 
 jest.mock('react-native-safe-area-context', () => {
   const React = require('react');
@@ -216,4 +217,202 @@ describe('HomeScreen (MA-10 & MA-34)', () => {
       unmount();
     }
   );
+});
+
+describe('HomeScreen prayer day navigation (MA-16)', () => {
+  const originalFetch = global.fetch;
+
+  const baseContextValue = {
+    userLocation: {
+      coords: { latitude: 51.5074, longitude: -0.1278 },
+    },
+    userLocationName: 'London',
+    searchOrigin: null,
+    searchLocationName: '',
+    isRefreshing: false,
+    forceRefreshData: jest.fn(),
+  };
+
+  const renderHome = () =>
+    render(
+      <ThemeProvider>
+        <PrayerSettingsProvider>
+          <MosqueContext.Provider value={baseContextValue}>
+            <HomeScreen navigation={{ navigate: jest.fn() }} />
+          </MosqueContext.Provider>
+        </PrayerSettingsProvider>
+      </ThemeProvider>
+    );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Location.getLastKnownPositionAsync.mockResolvedValue({
+      coords: { latitude: 51.5074, longitude: -0.1278 },
+    });
+    global.fetch = jest.fn(() =>
+      Promise.resolve({
+        json: () =>
+          Promise.resolve({
+            data: {
+              date: {
+                hijri: { day: '10', month: { en: 'Rajab' }, year: '1448' },
+                gregorian: { day: '20', month: { en: 'December' } },
+              },
+              timings: {
+                Fajr: '05:00',
+                Sunrise: '06:30',
+                Dhuhr: '12:15',
+                Asr: '15:30',
+                Maghrib: '18:00',
+                Isha: '19:30',
+              },
+              meta: { timezone: 'Europe/London' },
+            },
+          }),
+      })
+    );
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('steps forward and backward, opens picker to jump/reset, and enforces -7..+14 limits', async () => {
+    const { getByTestId, queryByTestId } = renderHome();
+
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-label')).toHaveTextContent('Today');
+    }, { timeout: 5000 });
+    expect(queryByTestId('prayer-day-reset')).toBeNull();
+
+    // Step forward via >
+    fireEvent.press(getByTestId('prayer-day-next'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-label')).toHaveTextContent('Tomorrow');
+    });
+
+    // Open calendar picker and reset to Today
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-reset')).toBeTruthy();
+    });
+    fireEvent.press(getByTestId('prayer-day-reset'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-label')).toHaveTextContent('Today');
+    }, { timeout: 5000 });
+
+    // Jump directly to -7 via calendar picker -> prev button disabled
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    if (!queryByTestId('prayer-day-option--7')) {
+      fireEvent.press(getByTestId('calendar-prev-month'));
+    }
+    fireEvent.press(getByTestId('prayer-day-option--7'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-prev').props.accessibilityState.disabled).toBe(true);
+      expect(getByTestId('prayer-day-next').props.accessibilityState.disabled).toBe(false);
+    });
+
+    // Jump directly to +14 via calendar picker -> next button disabled
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    if (!queryByTestId('prayer-day-option-14')) {
+      fireEvent.press(getByTestId('calendar-next-month'));
+    }
+    fireEvent.press(getByTestId('prayer-day-option-14'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-next').props.accessibilityState.disabled).toBe(true);
+      expect(getByTestId('prayer-day-prev').props.accessibilityState.disabled).toBe(false);
+    });
+  });
+
+  it('passes apiTimings: null when calculating prayer times for non-today dates', async () => {
+    const calcSpy = jest.spyOn(prayerEngine, 'calculatePrayerTimes');
+    const { getByTestId } = renderHome();
+
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-next')).toBeTruthy();
+    }, { timeout: 5000 });
+
+    calcSpy.mockClear();
+    fireEvent.press(getByTestId('prayer-day-next'));
+
+    await waitFor(() => {
+      expect(calcSpy).toHaveBeenCalled();
+    });
+
+    const nonTodayCall = calcSpy.mock.calls.find(
+      ([, , , opts]) => opts && opts.apiTimings === null
+    );
+    expect(nonTodayCall).toBeTruthy();
+  });
+
+  it('suppresses active-prayer highlight on non-today dates and keeps it on Today', async () => {
+    const { getByTestId } = renderHome();
+
+    await waitFor(() => {
+      expect(getByTestId('prayer-pill-fajr')).toBeTruthy();
+    }, { timeout: 5000 });
+
+    const hasActiveHighlight = () =>
+      ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].some((name) => {
+        const flat = StyleSheet.flatten(getByTestId(`prayer-pill-${name}`).props.style);
+        return flat && flat.backgroundColor === 'rgba(11,46,32,0.22)';
+      });
+
+    expect(hasActiveHighlight()).toBe(true);
+
+    fireEvent.press(getByTestId('prayer-day-next'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-label')).toHaveTextContent('Tomorrow');
+    });
+    expect(hasActiveHighlight()).toBe(false);
+
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    fireEvent.press(getByTestId('prayer-day-reset'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-label')).toHaveTextContent('Today');
+    }, { timeout: 5000 });
+    expect(hasActiveHighlight()).toBe(true);
+  });
+
+  it('keeps the live countdown card anchored to today and shows "Live for today" when previewing another day', async () => {
+    const calcSpy = jest.spyOn(prayerEngine, 'calculatePrayerTimes');
+    const { getByTestId, queryByTestId, getByText } = renderHome();
+
+    await waitFor(() => {
+      expect(getByTestId('countdown-next-prayer')).toBeTruthy();
+    }, { timeout: 5000 });
+
+    const todayNextPrayerName = getByTestId('countdown-next-prayer').props.children[0];
+    expect(queryByTestId('countdown-live-label')).toBeNull();
+
+    // Even if another day returns dramatically different times, countdown stays anchored to today
+    calcSpy.mockImplementation((lat, lng, date, opts) => {
+      if (opts && opts.apiTimings === null) {
+        return {
+          Fajr: '01:00',
+          Sunrise: '02:00',
+          Dhuhr: '03:00',
+          Asr: '04:00',
+          Maghrib: '05:00',
+          Isha: '06:00',
+        };
+      }
+      return {
+        Fajr: '05:00',
+        Sunrise: '06:30',
+        Dhuhr: '12:15',
+        Asr: '15:30',
+        Maghrib: '18:00',
+        Isha: '19:30',
+      };
+    });
+
+    fireEvent.press(getByTestId('prayer-day-next'));
+    await waitFor(() => {
+      expect(getByTestId('countdown-live-label')).toBeTruthy();
+    });
+    expect(getByText('Live for today')).toBeTruthy();
+    expect(getByTestId('countdown-next-prayer')).toHaveTextContent(`${todayNextPrayerName} starts in`);
+  });
 });
