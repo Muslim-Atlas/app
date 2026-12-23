@@ -1,4 +1,7 @@
 import {
+  MIN_DAY_OFFSET,
+  MAX_DAY_OFFSET,
+  clampDayOffset,
   addDaysToDate,
   formatHijriDate,
   formatGregorianDate,
@@ -125,16 +128,38 @@ describe('prayerDayNav helpers (MA-16)', () => {
     });
   });
 
+  describe('clampDayOffset', () => {
+    it('clamps offsets to [-7, +14]', () => {
+      expect(MIN_DAY_OFFSET).toBe(-7);
+      expect(MAX_DAY_OFFSET).toBe(14);
+      expect(clampDayOffset(-10)).toBe(-7);
+      expect(clampDayOffset(-7)).toBe(-7);
+      expect(clampDayOffset(0)).toBe(0);
+      expect(clampDayOffset(14)).toBe(14);
+      expect(clampDayOffset(20)).toBe(14);
+    });
+  });
+
   describe('formatDayNavLabel', () => {
-    it('returns relative labels for -1, 0, 1 and short date otherwise', () => {
-      const base = new Date(2026, 11, 20, 12, 0, 0);
+    it('returns full-word labels for -1..+6 and short weekday + date for +7..+14', () => {
+      const base = new Date(2026, 11, 23, 12, 0, 0); // Wed 23 Dec 2026
+      expect(formatDayNavLabel(addDaysToDate(base, -1), -1)).toBe('Yesterday');
       expect(formatDayNavLabel(base, 0)).toBe('Today');
       expect(formatDayNavLabel(addDaysToDate(base, 1), 1)).toBe('Tomorrow');
-      expect(formatDayNavLabel(addDaysToDate(base, -1), -1)).toBe('Yesterday');
 
-      const plusTwo = formatDayNavLabel(addDaysToDate(base, 2), 2);
-      expect(plusTwo).toContain('22');
-      expect(plusTwo).toContain('Dec');
+      // +2 to +6 -> full weekday
+      expect(formatDayNavLabel(addDaysToDate(base, 2), 2)).toBe('Friday');
+      expect(formatDayNavLabel(addDaysToDate(base, 3), 3)).toBe('Saturday');
+      expect(formatDayNavLabel(addDaysToDate(base, 6), 6)).toBe('Tuesday');
+
+      // +7 to +14 -> short weekday + date (no abbreviations like Tmrw)
+      expect(formatDayNavLabel(addDaysToDate(base, 7), 7)).toBe('Wed 30 Dec');
+      expect(formatDayNavLabel(addDaysToDate(base, 8), 8)).toBe('Thu 31 Dec');
+      expect(formatDayNavLabel(addDaysToDate(base, 14), 14)).toBe('Wed 6 Jan');
+
+      // -2 to -7 -> short weekday + date
+      expect(formatDayNavLabel(addDaysToDate(base, -2), -2)).toBe('Mon 21 Dec');
+      expect(formatDayNavLabel(addDaysToDate(base, -7), -7)).toBe('Wed 16 Dec');
     });
   });
 });

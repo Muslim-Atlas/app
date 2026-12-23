@@ -84,8 +84,51 @@ export function formatGregorianDate(date) {
   return `${date.getDate()} ${monthNames[date.getMonth()]}`;
 }
 
+export const MIN_DAY_OFFSET = -7;
+export const MAX_DAY_OFFSET = 14;
+
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const FULL_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 /**
- * Formats the concise label shown inside the Prayer Times card day-nav row.
+ * Clamps a signed day offset to the supported navigation range [-7, +14].
+ *
+ * @param {number} offsetDays
+ * @returns {number}
+ */
+export function clampDayOffset(offsetDays) {
+  return Math.max(MIN_DAY_OFFSET, Math.min(MAX_DAY_OFFSET, offsetDays));
+}
+
+/**
+ * Formats the full-word label shown inside the Prayer Times card divider pill.
+ * - `-1` -> "Yesterday"
+ * - `0`  -> "Today"
+ * - `+1` -> "Tomorrow"
+ * - `+2` to `+6` -> full weekday ("Friday", "Saturday", ...)
+ * - `+7` to `+14` (and `-2` to `-7`) -> short weekday + date ("Wed 30 Dec", ...)
  *
  * @param {Date} date
  * @param {number} offsetDays
@@ -95,14 +138,9 @@ export function formatDayNavLabel(date, offsetDays = 0) {
   if (offsetDays === 0) return 'Today';
   if (offsetDays === 1) return 'Tomorrow';
   if (offsetDays === -1) return 'Yesterday';
-
-  try {
-    return date.toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    });
-  } catch {
-    return formatGregorianDate(date);
+  if (offsetDays >= 2 && offsetDays <= 6) {
+    return FULL_WEEKDAYS[date.getDay()];
   }
+
+  return `${SHORT_WEEKDAYS[date.getDay()]} ${date.getDate()} ${SHORT_MONTHS[date.getMonth()]}`;
 }

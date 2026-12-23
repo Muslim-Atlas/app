@@ -278,7 +278,7 @@ describe('HomeScreen prayer day navigation (MA-16)', () => {
     jest.restoreAllMocks();
   });
 
-  it('steps forward and backward and resets to Today in one tap', async () => {
+  it('steps forward and backward, opens picker to jump/reset, and enforces -7..+14 limits', async () => {
     const { getByTestId, queryByTestId } = renderHome();
 
     await waitFor(() => {
@@ -286,23 +286,37 @@ describe('HomeScreen prayer day navigation (MA-16)', () => {
     }, { timeout: 5000 });
     expect(queryByTestId('prayer-day-reset')).toBeNull();
 
+    // Step forward via >
     fireEvent.press(getByTestId('prayer-day-next'));
     await waitFor(() => {
       expect(getByTestId('prayer-day-label')).toHaveTextContent('Tomorrow');
     });
-    expect(getByTestId('prayer-day-reset')).toBeTruthy();
 
+    // Open overlay picker and reset to Today
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-reset')).toBeTruthy();
+    });
     fireEvent.press(getByTestId('prayer-day-reset'));
     await waitFor(() => {
       expect(getByTestId('prayer-day-label')).toHaveTextContent('Today');
     }, { timeout: 5000 });
-    expect(queryByTestId('prayer-day-reset')).toBeNull();
 
-    fireEvent.press(getByTestId('prayer-day-prev'));
+    // Jump directly to -7 via picker -> prev button disabled
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    fireEvent.press(getByTestId('prayer-day-option--7'));
     await waitFor(() => {
-      expect(getByTestId('prayer-day-label')).toHaveTextContent('Yesterday');
+      expect(getByTestId('prayer-day-prev').props.accessibilityState.disabled).toBe(true);
+      expect(getByTestId('prayer-day-next').props.accessibilityState.disabled).toBe(false);
     });
-    expect(getByTestId('prayer-day-reset')).toBeTruthy();
+
+    // Jump directly to +14 via picker -> next button disabled
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
+    fireEvent.press(getByTestId('prayer-day-option-14'));
+    await waitFor(() => {
+      expect(getByTestId('prayer-day-next').props.accessibilityState.disabled).toBe(true);
+      expect(getByTestId('prayer-day-prev').props.accessibilityState.disabled).toBe(false);
+    });
   });
 
   it('passes apiTimings: null when calculating prayer times for non-today dates', async () => {
@@ -347,6 +361,7 @@ describe('HomeScreen prayer day navigation (MA-16)', () => {
     });
     expect(hasActiveHighlight()).toBe(false);
 
+    fireEvent.press(getByTestId('prayer-day-picker-trigger'));
     fireEvent.press(getByTestId('prayer-day-reset'));
     await waitFor(() => {
       expect(getByTestId('prayer-day-label')).toHaveTextContent('Today');

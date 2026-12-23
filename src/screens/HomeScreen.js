@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { View, Text, Image, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState } from 'react-native';
+import { View, Text, Image, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState, PanResponder, Modal, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { MosqueContext } from '../context/MosqueContext';
@@ -8,6 +8,9 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { calculatePrayerTimes, adjustTimeString } from '../utils/prayerEngine';
 import {
+  MIN_DAY_OFFSET,
+  MAX_DAY_OFFSET,
+  clampDayOffset,
   addDaysToDate,
   formatHijriDate,
   formatGregorianDate,
@@ -34,6 +37,7 @@ export default function HomeScreen({ navigation }) {
   const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [apiTimings, setApiTimings] = useState(null);
   const [selectedDateOffset, setSelectedDateOffset] = useState(0);
+  const [dayPickerVisible, setDayPickerVisible] = useState(false);
 
   // Real-time tick for prayer logic & UI clock
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -149,10 +153,43 @@ export default function HomeScreen({ navigation }) {
   const currentDay = currentTime.getDate();
 
   const isTodaySelected = selectedDateOffset === 0;
+  const isAtMinDay = selectedDateOffset <= MIN_DAY_OFFSET;
+  const isAtMaxDay = selectedDateOffset >= MAX_DAY_OFFSET;
 
   const selectedDate = useMemo(
     () => addDaysToDate(new Date(currentYear, currentMonth, currentDay, 12, 0, 0), selectedDateOffset),
     [currentYear, currentMonth, currentDay, selectedDateOffset]
+  );
+
+  const dayPickerOptions = useMemo(() => {
+    const base = new Date(currentYear, currentMonth, currentDay, 12, 0, 0);
+    const items = [];
+    for (let offset = MIN_DAY_OFFSET; offset <= MAX_DAY_OFFSET; offset += 1) {
+      const date = addDaysToDate(base, offset);
+      items.push({
+        offset,
+        label: formatDayNavLabel(date, offset),
+        sublabel: formatGregorianDate(date),
+      });
+    }
+    return items;
+  }, [currentYear, currentMonth, currentDay]);
+
+  const prayerRowPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gestureState) =>
+          Math.abs(gestureState.dx) > 12 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+        onPanResponderRelease: (_evt, gestureState) => {
+          if (gestureState.dx <= -35) {
+            setSelectedDateOffset((prev) => clampDayOffset(prev + 1));
+          } else if (gestureState.dx >= 35) {
+            setSelectedDateOffset((prev) => clampDayOffset(prev - 1));
+          }
+        },
+      }),
+    []
   );
 
   // Strictly separate todayPrayerTimes (countdown) from displayedPrayerTimes (card).
@@ -349,9 +386,59 @@ export default function HomeScreen({ navigation }) {
           </View>
         </View>
 
-        <View style={[styles.prayerCardDivider, { backgroundColor: 'rgba(255,255,255,0.2)' }]} />
+        <View style={styles.dayNavDividerRow}>
+          <View style={[styles.dayNavDividerLine, { backgroundColor: 'rgba(255,255,255,0.2)' }]} />
+          <View style={[styles.dayNavPill, { backgroundColor: theme.prayerCardPillBg }]}>
+            <TouchableOpacity
+              testID="prayer-day-prev"
+              accessibilityRole="button"
+              accessibilityLabel="Previous day"
+              accessibilityState={{ disabled: isAtMinDay }}
+              disabled={isAtMinDay}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
+              activeOpacity={0.75}
+              style={[styles.dayNavPillButton, isAtMinDay && styles.dayNavPillButtonDisabled]}
+              onPress={() => setSelectedDateOffset((prev) => clampDayOffset(prev - 1))}
+            >
+              <Ionicons name="chevron-back" size={14} color="#FFFFFF" />
+            </TouchableOpacity>
 
-        <View style={styles.prayerRow}>
+            <TouchableOpacity
+              testID="prayer-day-picker-trigger"
+              accessibilityRole="button"
+              accessibilityLabel={`Select day, currently ${dayNavLabel}`}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+              activeOpacity={0.75}
+              style={styles.dayNavPillLabelBtn}
+              onPress={() => setDayPickerVisible(true)}
+            >
+              <Text style={styles.dayNavLabel} testID="prayer-day-label" numberOfLines={1}>
+                {dayNavLabel}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="prayer-day-next"
+              accessibilityRole="button"
+              accessibilityLabel="Next day"
+              accessibilityState={{ disabled: isAtMaxDay }}
+              disabled={isAtMaxDay}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+              activeOpacity={0.75}
+              style={[styles.dayNavPillButton, isAtMaxDay && styles.dayNavPillButtonDisabled]}
+              onPress={() => setSelectedDateOffset((prev) => clampDayOffset(prev + 1))}
+            >
+              <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          <View style={[styles.dayNavDividerLine, { backgroundColor: 'rgba(255,255,255,0.2)' }]} />
+        </View>
+
+        <View
+          testID="prayer-row"
+          style={styles.prayerRow}
+          {...prayerRowPanResponder.panHandlers}
+        >
           {prayers.map((p, i) => {
             const isActive = i === activeIndex;
             return (
@@ -382,52 +469,77 @@ export default function HomeScreen({ navigation }) {
           })}
         </View>
 
-        <View style={[styles.dayNavDivider, { backgroundColor: 'rgba(255,255,255,0.16)' }]} />
-
-        <View style={styles.dayNavRow}>
-          <TouchableOpacity
-            testID="prayer-day-prev"
-            accessibilityRole="button"
-            accessibilityLabel="Previous day"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.75}
-            style={styles.dayNavButton}
-            onPress={() => setSelectedDateOffset((prev) => prev - 1)}
+        <Modal
+          visible={dayPickerVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setDayPickerVisible(false)}
+        >
+          <Pressable
+            testID="prayer-day-picker-backdrop"
+            style={styles.dayPickerBackdrop}
+            onPress={() => setDayPickerVisible(false)}
           >
-            <Ionicons name="chevron-back" size={16} color="#FFFFFF" />
-          </TouchableOpacity>
-
-          <View style={styles.dayNavCenter}>
-            <Text style={styles.dayNavLabel} testID="prayer-day-label" numberOfLines={1}>
-              {dayNavLabel}
-            </Text>
-            {!isTodaySelected && (
-              <TouchableOpacity
-                testID="prayer-day-reset"
-                accessibilityRole="button"
-                accessibilityLabel="Return to today"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                activeOpacity={0.75}
-                style={styles.dayNavResetPill}
-                onPress={() => setSelectedDateOffset(0)}
-              >
-                <Text style={styles.dayNavResetText}>Today</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <TouchableOpacity
-            testID="prayer-day-next"
-            accessibilityRole="button"
-            accessibilityLabel="Next day"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.75}
-            style={styles.dayNavButton}
-            onPress={() => setSelectedDateOffset((prev) => prev + 1)}
-          >
-            <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
+            <Pressable
+              style={[
+                styles.dayPickerSheet,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+              onPress={() => {}}
+            >
+              <View style={styles.dayPickerHeader}>
+                <Text style={[styles.dayPickerTitle, { color: theme.text }]}>Select Day</Text>
+                {!isTodaySelected && (
+                  <TouchableOpacity
+                    testID="prayer-day-reset"
+                    accessibilityRole="button"
+                    accessibilityLabel="Return to today"
+                    onPress={() => {
+                      setSelectedDateOffset(0);
+                      setDayPickerVisible(false);
+                    }}
+                    style={[styles.dayPickerResetBtn, { backgroundColor: theme.primary }]}
+                  >
+                    <Text style={styles.dayPickerResetText}>Today</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <ScrollView style={styles.dayPickerList} showsVerticalScrollIndicator={false}>
+                {dayPickerOptions.map((item) => {
+                  const selected = item.offset === selectedDateOffset;
+                  return (
+                    <TouchableOpacity
+                      key={item.offset}
+                      testID={`prayer-day-option-${item.offset}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={[
+                        styles.dayPickerOption,
+                        selected && { backgroundColor: theme.prayerCardActiveBg },
+                      ]}
+                      onPress={() => {
+                        setSelectedDateOffset(item.offset);
+                        setDayPickerVisible(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.dayPickerOptionLabel,
+                          { color: selected ? theme.primary : theme.text },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                      <Text style={[styles.dayPickerOptionSub, { color: theme.textSecondary }]}>
+                        {item.sublabel}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
       </LinearGradient>
     );
   };
@@ -834,43 +946,97 @@ const styles = StyleSheet.create({
   prayerNameActive: { color: '#FFFFFF' },
   prayerTime: { fontSize: 14, fontWeight: 'bold', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
   prayerTimeActive: { color: '#FFFFFF', fontSize: 14.5, fontWeight: 'bold', fontVariant: ['tabular-nums'] },
-  dayNavDivider: { height: 1, marginTop: 12, marginBottom: 10 },
-  dayNavRow: {
+  dayNavDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 12,
+    gap: 8,
+  },
+  dayNavDividerLine: {
+    flex: 1,
+    height: 1,
+  },
+  dayNavPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    paddingHorizontal: 4,
+    paddingVertical: 3,
+    gap: 4,
+  },
+  dayNavPillButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayNavPillButtonDisabled: {
+    opacity: 0.32,
+  },
+  dayNavPillLabelBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  dayNavLabel: {
+    fontSize: 12,
+    fontFamily: 'Syne-Bold',
+    color: '#FFFFFF',
+  },
+  dayPickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  dayPickerSheet: {
+    width: '100%',
+    maxWidth: 320,
+    maxHeight: '65%',
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  dayPickerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    marginBottom: 12,
   },
-  dayNavButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayNavCenter: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  dayNavLabel: {
-    fontSize: 13,
+  dayPickerTitle: {
+    fontSize: 16,
     fontFamily: 'Syne-Bold',
-    color: '#FFFFFF',
   },
-  dayNavResetPill: {
+  dayPickerResetBtn: {
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.16)',
   },
-  dayNavResetText: {
-    fontSize: 11.5,
+  dayPickerResetText: {
+    fontSize: 12,
     fontFamily: 'Syne-Bold',
     color: '#FFFFFF',
+  },
+  dayPickerList: {
+    maxHeight: 320,
+  },
+  dayPickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+  },
+  dayPickerOptionLabel: {
+    fontSize: 14,
+    fontFamily: 'Syne-Bold',
+  },
+  dayPickerOptionSub: {
+    fontSize: 12,
   },
   countdownLiveLabel: {
     fontSize: 11,
