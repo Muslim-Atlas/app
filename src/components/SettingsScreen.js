@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -17,12 +17,14 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrayerSettings } from '../context/PrayerSettingsContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { MosqueContext } from '../context/MosqueContext';
 import LoginModal from './LoginModal';
 import ChangelogModal from './ChangelogModal';
 import UpdateAvailableModal from './UpdateAvailableModal';
 import { checkForAppUpdate, CURRENT_APP_VERSION } from '../utils/updateChecker';
 import { requestNotificationPermissions } from '../utils/notificationService';
 import { formatDuration } from '../utils/formatDuration';
+import { calculatePrayerTimes } from '../utils/prayerEngine';
 
 const SUPPORT_URL = 'https://buymeacoffee.com/muslimatlas';
 
@@ -189,6 +191,7 @@ export default function SettingsScreen() {
   } = usePrayerSettings();
 
   const { unitSystem, setUnitSystem, UNIT_OPTIONS, UNIT_SYSTEMS } = usePreferences();
+  const { userLocation } = React.useContext(MosqueContext);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [unitsExpanded, setUnitsExpanded] = useState(false);
   const [methodExpanded, setMethodExpanded] = useState(false);
@@ -198,6 +201,25 @@ export default function SettingsScreen() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+
+  const adjustedPrayerTimes = useMemo(() => {
+    const coords = userLocation?.coords;
+    if (!coords) return null;
+
+    return calculatePrayerTimes(coords.latitude, coords.longitude, new Date(), {
+      asrMethod,
+      prayerOffsets,
+      calculationMethod,
+      highLatitudeRule,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  }, [
+    userLocation?.coords,
+    asrMethod,
+    prayerOffsets,
+    calculationMethod,
+    highLatitudeRule,
+  ]);
 
   const handleCheckUpdate = async () => {
     if (isCheckingUpdate) return;
@@ -489,6 +511,7 @@ export default function SettingsScreen() {
               <View style={[styles.pickerContainer, { borderTopColor: theme.border }]}>
                 {['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((pName, idx) => {
                   const offsetVal = prayerOffsets[pName] || 0;
+                  const prayerTime = adjustedPrayerTimes?.[pName];
                   return (
                     <View
                       key={pName}
@@ -497,7 +520,9 @@ export default function SettingsScreen() {
                         idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
                       ]}
                     >
-                      <Text style={[styles.offsetLabel, { color: theme.text }]}>{pName}</Text>
+                      <Text style={[styles.offsetLabel, { color: theme.text }]}>
+                        {prayerTime ? `${pName} (${prayerTime})` : pName}
+                      </Text>
                       <View style={[styles.stepperContainer, { backgroundColor: theme.chipBg || '#e2e8f0' }]}>
                         <TouchableOpacity
                           style={styles.stepperBtn}
