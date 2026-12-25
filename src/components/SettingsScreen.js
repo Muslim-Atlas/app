@@ -191,7 +191,7 @@ export default function SettingsScreen() {
   } = usePrayerSettings();
 
   const { unitSystem, setUnitSystem, UNIT_OPTIONS, UNIT_SYSTEMS } = usePreferences();
-  const { userLocation } = React.useContext(MosqueContext);
+  const { userLocation } = React.useContext(MosqueContext) || {};
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [unitsExpanded, setUnitsExpanded] = useState(false);
   const [methodExpanded, setMethodExpanded] = useState(false);
@@ -204,7 +204,15 @@ export default function SettingsScreen() {
 
   const adjustedPrayerTimes = useMemo(() => {
     const coords = userLocation?.coords;
-    if (!coords) return null;
+    if (
+      !coords ||
+      typeof coords.latitude !== 'number' ||
+      typeof coords.longitude !== 'number' ||
+      !Number.isFinite(coords.latitude) ||
+      !Number.isFinite(coords.longitude)
+    ) {
+      return null;
+    }
 
     return calculatePrayerTimes(coords.latitude, coords.longitude, new Date(), {
       asrMethod,

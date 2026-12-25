@@ -7,6 +7,7 @@ import { ThemeProvider } from '../../src/context/ThemeContext';
 import { AuthProvider } from '../../src/context/AuthContext';
 import { PreferencesProvider } from '../../src/context/PreferencesContext';
 import { MosqueContext } from '../../src/context/MosqueContext';
+import { calculatePrayerTimes } from '../../src/utils/prayerEngine';
 
 jest.mock('../../src/utils/prayerEngine', () => ({
   calculatePrayerTimes: jest.fn((_latitude, _longitude, _date, options = {}) => ({
@@ -95,6 +96,46 @@ describe('SettingsScreen Component Tests', () => {
       expect(getByText('Fajr')).toBeTruthy();
       expect(queryByText('Fajr (05:12)')).toBeNull();
     });
+  });
+
+  it('does not throw and preserves base prayer labels when MosqueContext.Provider is missing', async () => {
+    const { getAllByText, getByText, queryByText } = render(
+      <AuthProvider>
+        <ThemeProvider>
+          <PrayerSettingsProvider>
+            <PreferencesProvider>
+              <SettingsScreen />
+            </PreferencesProvider>
+          </PrayerSettingsProvider>
+        </ThemeProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getAllByText('Fajr').length).toBeGreaterThan(0);
+      expect(getByText('Sunrise')).toBeTruthy();
+      expect(queryByText('Fajr (05:12)')).toBeNull();
+    });
+  });
+
+  it('falls back gracefully without calling calculatePrayerTimes for non-finite coordinates', async () => {
+    calculatePrayerTimes.mockClear();
+    const { getAllByText, getByText, queryByText } = renderSettings({
+      coords: { latitude: undefined, longitude: NaN },
+    });
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getAllByText('Fajr').length).toBeGreaterThan(0);
+      expect(getByText('Sunrise')).toBeTruthy();
+      expect(queryByText('Fajr (05:12)')).toBeNull();
+    });
+    expect(calculatePrayerTimes).not.toHaveBeenCalled();
   });
 
   it('allows toggling Hanafi Asr switch', async () => {
