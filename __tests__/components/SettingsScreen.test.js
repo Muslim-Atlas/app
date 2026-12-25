@@ -35,6 +35,17 @@ describe('SettingsScreen Component Tests', () => {
     });
   });
 
+  it('does not render account sign-in controls and keeps the support section', async () => {
+    const { getByText, queryByText } = renderSettings();
+
+    await waitFor(() => {
+      expect(getByText('Support Server Costs')).toBeTruthy();
+    });
+
+    expect(queryByText('Account')).toBeNull();
+    expect(queryByText('Sign In')).toBeNull();
+  });
+
   it('renders prayer calculation rows including Method and Hanafi Asr', async () => {
     const { getByText } = renderSettings();
 

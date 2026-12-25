@@ -13,7 +13,7 @@ import { Syne_400Regular, Syne_700Bold } from '@expo-google-fonts/syne';
 
 import HomeScreen from './src/screens/HomeScreen';
 import MapScreen from './src/screens/MapScreen';
-import SettingsScreen from './src/components/SettingsScreen';
+import ProfileStackNavigator from './src/navigation/ProfileStackNavigator';
 import QiblaScreen from './src/screens/QiblaScreen';
 import QuranScreen from './src/screens/QuranScreen';
 import PrayerTrackerScreen from './src/screens/PrayerTrackerScreen';
@@ -37,7 +37,7 @@ Mapbox.setTelemetryEnabled(false);
 
 const Tab = createBottomTabNavigator();
 
-const MainNavigator = () => {
+export const MainNavigator = () => {
   const { theme } = useTheme();
   const [showLaunchChangelog, setShowLaunchChangelog] = React.useState(false);
   const [appUpdateInfo, setAppUpdateInfo] = React.useState(null);
@@ -110,8 +110,8 @@ const MainNavigator = () => {
                 iconName = focused ? 'home' : 'home-outline';
               } else if (route.name === 'Map') {
                 iconName = focused ? 'map' : 'map-outline';
-              } else if (route.name === 'Settings' || route.name === 'Profile') {
-                iconName = focused ? 'settings' : 'settings-outline';
+              } else if (route.name === 'Profile') {
+                iconName = focused ? 'person' : 'person-outline';
               }
               return <Ionicons name={iconName} size={size} color={color} />;
             },
@@ -121,7 +121,7 @@ const MainNavigator = () => {
         >
           <Tab.Screen name="Home" component={HomeScreen} />
           <Tab.Screen name="Map" component={MapScreen} />
-          <Tab.Screen name="Settings" component={SettingsScreen} />
+          <Tab.Screen name="Profile" component={ProfileStackNavigator} />
           <Tab.Screen
             name="Qibla"
             component={QiblaScreen}

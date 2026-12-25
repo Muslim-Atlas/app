@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Linking,
   Alert,
   Switch,
   ScrollView,
@@ -13,18 +12,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePrayerSettings } from '../context/PrayerSettingsContext';
 import { usePreferences } from '../context/PreferencesContext';
-import LoginModal from './LoginModal';
+import SupportSection from './SupportSection';
 import ChangelogModal from './ChangelogModal';
 import UpdateAvailableModal from './UpdateAvailableModal';
 import { checkForAppUpdate, CURRENT_APP_VERSION } from '../utils/updateChecker';
 import { requestNotificationPermissions } from '../utils/notificationService';
 import { formatDuration } from '../utils/formatDuration';
-
-const SUPPORT_URL = 'https://buymeacoffee.com/muslimatlas';
 
 const CALC_METHODS = [
   { label: 'Muslim Atlas (Default)', value: 'LondonUnifiedDefault' },
@@ -169,9 +165,8 @@ function SettingsRow({
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 
-export default function SettingsScreen() {
+export default function SettingsScreen({ showHeader = true }) {
   const insets = useSafeAreaInsets();
-  const { user, isLoggedIn, logout } = useAuth();
   const { theme, themeMode, setTheme } = useTheme();
   const {
     asrMethod,
@@ -189,7 +184,6 @@ export default function SettingsScreen() {
   } = usePrayerSettings();
 
   const { unitSystem, setUnitSystem, UNIT_OPTIONS, UNIT_SYSTEMS } = usePreferences();
-  const [showLoginModal, setShowLoginModal] = useState(false);
   const [unitsExpanded, setUnitsExpanded] = useState(false);
   const [methodExpanded, setMethodExpanded] = useState(false);
   const [ruleExpanded, setRuleExpanded] = useState(false);
@@ -220,82 +214,22 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleSupport = async () => {
-    try {
-      const supported = await Linking.canOpenURL(SUPPORT_URL);
-      if (supported) {
-        await Linking.openURL(SUPPORT_URL);
-      } else {
-        Alert.alert('Unable to open URL', 'Could not open the browser link.');
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleSignOut = () => {
-    Alert.alert(
-      'Sign Out',
-      'Are you sure you want to sign out of your account?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          style: 'destructive',
-          onPress: async () => {
-            await logout();
-          },
-        },
-      ]
-    );
-  };
-
   const selectedMethodObj = CALC_METHODS.find((m) => m.value === calculationMethod);
   const selectedRuleObj = HIGH_LAT_RULES.find((r) => r.value === highLatitudeRule);
 
   return (
     <>
-      <View style={[styles.container, { paddingTop: insets.top, backgroundColor: theme.background }]}>
-        {/* iOS Large Header */}
-        <View style={styles.header}>
-          <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
-        </View>
+      <View style={[styles.container, { paddingTop: showHeader ? insets.top : 0, backgroundColor: theme.background }]}>
+        {showHeader ? (
+          <View style={styles.header}>
+            <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
+          </View>
+        ) : null}
 
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 32 }]}
         >
-          {/* ── 1. Account Section ────────────────────────────────────────── */}
-          <SettingsSection title="Account">
-            {isLoggedIn ? (
-              <>
-                <SettingsRow
-                  icon="person"
-                  iconBg="#34C759"
-                  title={user?.email || 'Logged In User'}
-                  subtitle="Signed in to Muslim Atlas"
-                  isLast={false}
-                />
-                <SettingsRow
-                  title="Sign Out"
-                  destructive
-                  onPress={handleSignOut}
-                  isLast={true}
-                />
-              </>
-            ) : (
-              <SettingsRow
-                icon="person-outline"
-                iconBg="#8E8E93"
-                title="Sign In"
-                subtitle="Join the community to suggest edits"
-                showChevron
-                onPress={() => setShowLoginModal(true)}
-                isLast={true}
-              />
-            )}
-          </SettingsSection>
-
           {/* ── 2. Appearance Section ────────────────────────────────────── */}
           <SettingsSection title="Appearance">
             <SettingsRow
@@ -643,21 +577,7 @@ export default function SettingsScreen() {
               })}
           </SettingsSection>
 
-          {/* ── 5. Support Section ─────────────────────────────────────────── */}
-          <SettingsSection
-            title="Support"
-            footer="Muslim Atlas uses accurate location databases and live timetable services. Thank you for your support!"
-          >
-            <SettingsRow
-              icon="cafe"
-              iconBg="#FF9500"
-              title="Support Server Costs"
-              subtitle="Buy us a coffee"
-              showChevron
-              onPress={handleSupport}
-              isLast={true}
-            />
-          </SettingsSection>
+          <SupportSection />
 
           {/* ── 6. Updates & About Section ─────────────────────────────────── */}
           <SettingsSection title="Updates & About">
@@ -689,11 +609,6 @@ export default function SettingsScreen() {
           </View>
         </ScrollView>
       </View>
-
-      <LoginModal
-        visible={showLoginModal}
-        onClose={() => setShowLoginModal(false)}
-      />
 
       <ChangelogModal
         visible={showChangelog}
