@@ -105,6 +105,27 @@ describe('prayerEngine Unit Tests', () => {
     });
   });
 
+  it('returns empty strings instead of throwing for invalid polar prayer dates', () => {
+    const tromsoLat = 69.6492;
+    const tromsoLng = 18.9553;
+    const polarWinterDate = new Date('2026-12-25T12:00:00Z');
+
+    expect(() =>
+      calculatePrayerTimes(tromsoLat, tromsoLng, polarWinterDate, {
+        calculationMethod: 'MuslimWorldLeague',
+        timeZone: 'Europe/Oslo',
+      })
+    ).not.toThrow();
+
+    const times = calculatePrayerTimes(tromsoLat, tromsoLng, polarWinterDate, {
+      calculationMethod: 'MuslimWorldLeague',
+      timeZone: 'Europe/Oslo',
+    });
+
+    expect(times.Sunrise).toBe('');
+    expect(times.Maghrib).toBe('');
+  });
+
   describe('adjustTimeString utility', () => {
     it('adjusts positive and negative minutes correctly', () => {
       expect(adjustTimeString('06:15', 5)).toBe('06:20');

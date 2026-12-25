@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SettingsScreen from '../../src/components/SettingsScreen';
 import { PrayerSettingsProvider } from '../../src/context/PrayerSettingsContext';
@@ -136,6 +136,73 @@ describe('SettingsScreen Component Tests', () => {
       expect(queryByText('Fajr (05:12)')).toBeNull();
     });
     expect(calculatePrayerTimes).not.toHaveBeenCalled();
+  });
+
+  it('does not crash and retains base prayer labels when calculatePrayerTimes throws', async () => {
+    const defaultImpl = calculatePrayerTimes.getMockImplementation();
+    calculatePrayerTimes.mockImplementation(() => {
+      throw new Error('Calculation failure');
+    });
+
+    try {
+      const { getAllByText, getByText, queryByText } = renderSettings();
+
+      await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+      fireEvent.press(getByText('Manual Adjustments'));
+
+      await waitFor(() => {
+        expect(getAllByText('Fajr').length).toBeGreaterThan(0);
+        expect(getByText('Sunrise')).toBeTruthy();
+        expect(queryByText('Fajr (05:12)')).toBeNull();
+      });
+    } finally {
+      calculatePrayerTimes.mockImplementation(defaultImpl);
+    }
+  });
+
+  it('recalculates adjustedPrayerTimes on midnight rollover and clears timeout on unmount', async () => {
+    const defaultImpl = calculatePrayerTimes.getMockImplementation();
+    jest.useFakeTimers();
+    const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+    try {
+      jest.setSystemTime(new Date(2026, 11, 25, 23, 59, 50, 0));
+      calculatePrayerTimes.mockImplementation((_latitude, _longitude, date) => {
+        const day = date.getDate();
+        return {
+          Fajr: day === 26 ? '05:15' : '05:12',
+          Sunrise: '06:30',
+          Dhuhr: '12:15',
+          Asr: '15:45',
+          Maghrib: '18:20',
+          Isha: '19:40',
+        };
+      });
+
+      const { getByText, unmount } = renderSettings();
+
+      await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+      fireEvent.press(getByText('Manual Adjustments'));
+
+      await waitFor(() => {
+        expect(getByText('Fajr (05:12)')).toBeTruthy();
+      });
+
+      act(() => {
+        jest.advanceTimersByTime(11000);
+      });
+
+      await waitFor(() => {
+        expect(getByText('Fajr (05:15)')).toBeTruthy();
+      });
+
+      clearTimeoutSpy.mockClear();
+      unmount();
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeoutSpy.mockRestore();
+      calculatePrayerTimes.mockImplementation(defaultImpl);
+      jest.useRealTimers();
+    }
   });
 
   it('allows toggling Hanafi Asr switch', async () => {

@@ -201,6 +201,27 @@ export default function SettingsScreen() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [todayDate, setTodayDate] = React.useState(() => new Date());
+
+  React.useEffect(() => {
+    let timerId;
+
+    const scheduleMidnightRefresh = () => {
+      const now = new Date();
+      const msUntilMidnight =
+        new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now + 1000;
+      timerId = setTimeout(() => {
+        setTodayDate(new Date());
+        scheduleMidnightRefresh();
+      }, msUntilMidnight);
+    };
+
+    scheduleMidnightRefresh();
+
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, []);
 
   const adjustedPrayerTimes = useMemo(() => {
     const coords = userLocation?.coords;
@@ -214,19 +235,24 @@ export default function SettingsScreen() {
       return null;
     }
 
-    return calculatePrayerTimes(coords.latitude, coords.longitude, new Date(), {
-      asrMethod,
-      prayerOffsets,
-      calculationMethod,
-      highLatitudeRule,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
+    try {
+      return calculatePrayerTimes(coords.latitude, coords.longitude, todayDate, {
+        asrMethod,
+        prayerOffsets,
+        calculationMethod,
+        highLatitudeRule,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+    } catch {
+      return null;
+    }
   }, [
     userLocation?.coords,
     asrMethod,
     prayerOffsets,
     calculationMethod,
     highLatitudeRule,
+    todayDate,
   ]);
 
   const handleCheckUpdate = async () => {

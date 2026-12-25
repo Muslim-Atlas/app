@@ -70,9 +70,10 @@ export function calculatePrayerTimes(latitude, longitude, date = new Date(), opt
 
   // Helper to format Date to HH:mm string with local timezone offset applied
   const formatAndAdjust = (time, offsetMinutes = 0) => {
-    if (!time) return '';
+    if (!(time instanceof Date) || Number.isNaN(time.getTime())) return '';
     // Apply manual minute offset
     const adjustedTime = new Date(time.getTime() + offsetMinutes * 60000);
+    if (Number.isNaN(adjustedTime.getTime())) return '';
     
     // Format based on the requested timezone
     const formatter = new Intl.DateTimeFormat('en-GB', {
