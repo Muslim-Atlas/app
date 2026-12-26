@@ -951,7 +951,7 @@ export default function MapScreen({ route, navigation }) {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={[]}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.card }]} edges={[]}>
       <LocationSearchModal 
         visible={searchModalVisible} 
         onClose={() => setSearchModalVisible(false)} 
@@ -965,9 +965,10 @@ export default function MapScreen({ route, navigation }) {
           style={[
             styles.mapHeader,
             {
-              backgroundColor: theme.background,
+              backgroundColor: theme.card,
               borderBottomColor: theme.border,
-              paddingTop: Math.max(insets.top, 12) + 6,
+              paddingTop: Math.max(insets.top, 8),
+              paddingBottom: 14,
             },
           ]}
           testID="map-header"
