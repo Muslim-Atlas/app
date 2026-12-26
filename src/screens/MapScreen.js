@@ -967,6 +967,7 @@ export default function MapScreen({ route, navigation }) {
             {
               backgroundColor: theme.background,
               borderBottomColor: theme.border,
+              paddingTop: Math.max(insets.top, 12) + 6,
             },
           ]}
           testID="map-header"
