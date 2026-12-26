@@ -156,7 +156,7 @@ describe('LiquidGlassPillNav', () => {
       const { getByTestId } = render(
         <LiquidGlassSurface testID="android-glass" />
       );
-      expect(getByTestId('android-glass-fallback')).toBeTruthy();
+      expect(getByTestId('android-glass-blur-wrapper')).toBeTruthy();
     } finally {
       Platform.OS = originalOS;
     }
