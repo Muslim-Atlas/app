@@ -130,7 +130,7 @@ export default function LiquidGlassSurface({
   }
 
   const blurModule = getBlurModule();
-  const resolvedIntensity = intensity ?? (isDark ? 48 : 65);
+  const resolvedIntensity = intensity ?? (isDark ? 72 : 85);
 
   if (blurModule?.BlurView) {
     const NativeBlurView = blurModule.BlurView;
@@ -151,11 +151,14 @@ export default function LiquidGlassSurface({
           testID={`${testID}-blur`}
           intensity={resolvedIntensity}
           tint={isDark ? 'dark' : 'light'}
+          experimentalBlurMethod="dimezisBlurView"
           style={[
             StyleSheet.absoluteFillObject,
             {
               borderRadius,
-              backgroundColor: surfaceColors.tint,
+              backgroundColor: isDark
+                ? 'rgba(18, 38, 28, 0.56)'
+                : 'rgba(255, 255, 255, 0.58)',
             },
           ]}
         />
@@ -166,6 +169,21 @@ export default function LiquidGlassSurface({
             {
               borderRadius,
               borderTopColor: surfaceColors.highlight,
+              borderLeftColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.58)',
+              borderRightColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.36)',
+              borderBottomColor: isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.08)',
+            },
+          ]}
+        />
+        <View
+          pointerEvents="none"
+          style={[
+            styles.innerSheen,
+            {
+              borderRadius,
+              backgroundColor: isDark
+                ? 'rgba(255, 255, 255, 0.05)'
+                : 'rgba(255, 255, 255, 0.24)',
             },
           ]}
         />
@@ -217,9 +235,16 @@ const styles = StyleSheet.create({
   },
   specularRim: {
     ...StyleSheet.absoluteFillObject,
-    borderTopWidth: 1,
-    borderLeftWidth: 0,
-    borderRightWidth: 0,
-    borderBottomWidth: 0,
+    borderTopWidth: 1.5,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+  },
+  innerSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '46%',
   },
 });
