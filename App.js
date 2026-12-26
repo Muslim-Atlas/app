@@ -6,7 +6,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { Unbounded_400Regular, Unbounded_700Bold } from '@expo-google-fonts/unbounded';
 import { Syne_400Regular, Syne_700Bold } from '@expo-google-fonts/syne';
@@ -28,6 +27,7 @@ import { TasbihProvider } from './src/context/TasbihContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ChangelogModal from './src/components/ChangelogModal';
 import UpdateAvailableModal from './src/components/UpdateAvailableModal';
+import LiquidGlassPillNav from './src/components/LiquidGlassPillNav';
 import { checkAndNotifyUpdate, CURRENT_APP_VERSION, STORAGE_KEYS } from './src/utils/updateChecker';
 import { ensureNotificationChannels } from './src/utils/notificationService';
 import Mapbox from '@rnmapbox/maps';
@@ -98,26 +98,12 @@ const MainNavigator = () => {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <NavigationContainer theme={navTheme}>
         <Tab.Navigator
-          screenOptions={({ route }) => ({
+          tabBar={(props) => <LiquidGlassPillNav {...props} />}
+          screenOptions={{
             headerShown: false,
-            tabBarStyle: {
-              backgroundColor: theme.card,
-              borderTopColor: theme.border,
-            },
-            tabBarIcon: ({ focused, color, size }) => {
-              let iconName;
-              if (route.name === 'Home') {
-                iconName = focused ? 'home' : 'home-outline';
-              } else if (route.name === 'Map') {
-                iconName = focused ? 'map' : 'map-outline';
-              } else if (route.name === 'Settings' || route.name === 'Profile') {
-                iconName = focused ? 'settings' : 'settings-outline';
-              }
-              return <Ionicons name={iconName} size={size} color={color} />;
-            },
             tabBarActiveTintColor: theme.primary,
             tabBarInactiveTintColor: theme.subText,
-          })}
+          }}
         >
           <Tab.Screen name="Home" component={HomeScreen} />
           <Tab.Screen name="Map" component={MapScreen} />

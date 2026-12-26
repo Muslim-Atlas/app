@@ -16,7 +16,7 @@ import { usePreferences } from '../context/PreferencesContext';
 import { formatDuration } from '../utils/formatDuration';
 import CuisineBadge from './CuisineBadge';
 
-const SNAP_POINTS = ['12%', '45%', '100%'];
+const SNAP_POINTS = ['20%', '50%', '100%'];
 
 function getPlacePhotoUrl(item) {
   const apiKey = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -228,7 +228,7 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
   );
 
   const contentContainerStyle = useMemo(
-    () => [styles.listContent, { paddingBottom: Math.max(insets.bottom, 24) + 24 }],
+    () => [styles.listContent, { paddingBottom: Math.max(insets.bottom, 24) + 96 }],
     [insets.bottom]
   );
 
