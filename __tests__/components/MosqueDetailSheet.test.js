@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import MosqueDetailSheet from '../../src/components/MosqueDetailSheet';
 import { MosqueContext } from '../../src/context/MosqueContext';
 import { ThemeProvider } from '../../src/context/ThemeContext';
@@ -93,5 +94,67 @@ describe('MosqueDetailSheet Opening Hours removal', () => {
     expect(queryByText('Opening Hours')).toBeNull();
     expect(queryByText('View full weekly schedule')).toBeNull();
     expect(queryByText('Hide weekly schedule')).toBeNull();
+  });
+});
+
+describe('MosqueDetailSheet food category behavior (MA-26)', () => {
+  it('skips fetchPlaceFromFirebase and shows restaurant copy when no website is available', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const fetchPlaceFromFirebase = jest.fn();
+    const fetchPlaceDeepData = jest.fn(async () => ({
+      details: {
+        regularOpeningHours: SAMPLE_MOSQUE.regularOpeningHours,
+      },
+      transit: [],
+      nearbyMosques: [],
+    }));
+
+    const contextValue = {
+      fetchPlaceDeepData,
+      fetchPlaceFromFirebase,
+      getCrowdsourcedData: jest.fn(() => null),
+      setSearchOrigin: jest.fn(),
+      setSearchLocationName: jest.fn(),
+      searchArea: jest.fn(),
+      searchHalalFood: jest.fn(),
+    };
+
+    const foodSpot = {
+      ...SAMPLE_MOSQUE,
+      id: 'food-456',
+      displayName: { text: 'Tayyabs' },
+    };
+
+    const { getByText } = render(
+      <AuthProvider>
+        <ThemeProvider>
+          <PreferencesProvider>
+            <MosqueContext.Provider value={contextValue}>
+              <MosqueDetailSheet
+                mosque={foodSpot}
+                userLocation={{ coords: { latitude: 51.517, longitude: -0.065 } }}
+                mosques={[foodSpot]}
+                activeCategory="food"
+                onClose={jest.fn()}
+              />
+            </MosqueContext.Provider>
+          </PreferencesProvider>
+        </ThemeProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByText('Tayyabs')).toBeTruthy();
+    });
+
+    expect(fetchPlaceFromFirebase).not.toHaveBeenCalled();
+
+    fireEvent.press(getByText('Website'));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'No Website',
+      'No website available for this restaurant.'
+    );
+
+    alertSpy.mockRestore();
   });
 });
