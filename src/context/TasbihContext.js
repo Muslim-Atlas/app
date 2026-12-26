@@ -3,8 +3,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   advanceTasbihCount,
   DEFAULT_TASBIH_STATE,
+  DHIKR_PRESETS,
+  getTodayDateKey,
   normalizeTasbihState,
   TASBIH_MATERIALS,
+  TASBIH_ORIENTATIONS,
 } from '../utils/tasbihCounter';
 
 export const TASBIH_STORAGE_KEY = '@tasbih_state_v1';
@@ -28,8 +31,13 @@ export function TasbihProvider({ children }) {
         if (!isMounted || hasLocalChange.current || !stored) return;
         try {
           const restored = normalizeTasbihState(JSON.parse(stored));
-          stateRef.current = restored;
-          setState(restored);
+          const today = getTodayDateKey();
+          const normalizedForToday =
+            restored.dailyDate && restored.dailyDate !== today
+              ? { ...restored, dailyTotal: 0, dailyDate: today }
+              : restored;
+          stateRef.current = normalizedForToday;
+          setState(normalizedForToday);
         } catch (error) {
           console.warn('Failed to parse saved Tasbih state:', error);
         }
@@ -59,13 +67,32 @@ export function TasbihProvider({ children }) {
   const increment = useCallback(() => {
     const next = advanceTasbihCount(stateRef.current);
     commit(next);
-    return { count: next.count, milestoneReached: next.milestoneReached };
+    return {
+      count: next.count,
+      dailyTotal: next.dailyTotal,
+      milestoneReached: next.milestoneReached,
+    };
   }, [commit]);
 
   const reset = useCallback(() => commit((current) => ({ ...current, count: 0 })), [commit]);
   const setTarget = useCallback((target) => commit((current) => ({ ...current, target })), [commit]);
   const setMaterial = useCallback((material) => {
     if (TASBIH_MATERIALS.includes(material)) commit((current) => ({ ...current, material }));
+  }, [commit]);
+  const setOrientation = useCallback((orientation) => {
+    if (TASBIH_ORIENTATIONS.includes(orientation)) {
+      commit((current) => ({ ...current, orientation }));
+    }
+  }, [commit]);
+  const setDhikr = useCallback((dhikrId) => {
+    const preset = DHIKR_PRESETS.find((item) => item.id === dhikrId);
+    if (!preset) return;
+    commit((current) => ({
+      ...current,
+      dhikrId: preset.id,
+      count: 0,
+      target: current.target === null ? null : preset.defaultTarget,
+    }));
   }, [commit]);
   const setPocketMode = useCallback((pocketMode) => {
     commit((current) => ({ ...current, pocketMode: Boolean(pocketMode) }));
@@ -78,17 +105,21 @@ export function TasbihProvider({ children }) {
   }, [commit]);
 
   return (
-    <TasbihContext.Provider value={{
-      ...state,
-      isReady,
-      increment,
-      reset,
-      setTarget,
-      setMaterial,
-      setPocketMode,
-      setSoundEnabled,
-      setHapticsEnabled,
-    }}>
+    <TasbihContext.Provider
+      value={{
+        ...state,
+        isReady,
+        increment,
+        reset,
+        setTarget,
+        setMaterial,
+        setOrientation,
+        setDhikr,
+        setPocketMode,
+        setSoundEnabled,
+        setHapticsEnabled,
+      }}
+    >
       {children}
     </TasbihContext.Provider>
   );

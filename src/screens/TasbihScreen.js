@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -12,55 +13,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../context/ThemeContext';
 import { useTasbih } from '../context/TasbihContext';
+import TasbihBeadTrack, { MATERIAL_PALETTES } from '../components/TasbihBeadTrack';
 import {
+  DHIKR_PRESETS,
+  getDhikrPreset,
   getTasbihProgress,
   isTasbihMilestone,
   TASBIH_MATERIALS,
+  TASBIH_TARGET_OPTIONS,
 } from '../utils/tasbihCounter';
-
-const TARGET_OPTIONS = [33, 66, 99, 100];
-const BEAD_COUNT = 11;
-
-const MATERIAL_THEMES = {
-  'emerald-jade': {
-    label: 'Emerald',
-    active: '#0E8953',
-    activeRim: '#9DD1A1',
-    idle: 'rgba(14, 137, 83, 0.24)',
-    cord: 'rgba(14, 137, 83, 0.35)',
-    ring: '#0E8953',
-  },
-  'olive-wood': {
-    label: 'Olive',
-    active: '#8A6F3A',
-    activeRim: '#D8C398',
-    idle: 'rgba(138, 111, 58, 0.24)',
-    cord: 'rgba(138, 111, 58, 0.35)',
-    ring: '#8A6F3A',
-  },
-  'mother-of-pearl': {
-    label: 'Pearl',
-    active: '#D9E2EC',
-    activeRim: '#FFFFFF',
-    idle: 'rgba(217, 226, 236, 0.28)',
-    cord: 'rgba(217, 226, 236, 0.4)',
-    ring: '#B8C6D6',
-  },
-  'matte-obsidian': {
-    label: 'Obsidian',
-    active: '#334155',
-    activeRim: '#94A3B8',
-    idle: 'rgba(51, 65, 85, 0.32)',
-    cord: 'rgba(100, 116, 139, 0.35)',
-    ring: '#475569',
-  },
-};
-
-const getBeadOffsetY = (index) => {
-  const center = (BEAD_COUNT - 1) / 2;
-  const distance = Math.abs(index - center) / center;
-  return Math.round(distance * distance * 22);
-};
 
 export default function TasbihScreen() {
   const { theme } = useTheme();
@@ -68,24 +29,30 @@ export default function TasbihScreen() {
     count,
     target,
     material,
+    orientation,
+    dhikrId,
+    dailyTotal,
     pocketMode,
     hapticsEnabled,
     increment,
     reset,
     setTarget,
     setMaterial,
+    setOrientation,
+    setDhikr,
     setPocketMode,
   } = useTasbih();
 
   const [lastMilestone, setLastMilestone] = useState(null);
 
-  const materialTheme = MATERIAL_THEMES[material] || MATERIAL_THEMES['emerald-jade'];
+  const materialTheme = MATERIAL_PALETTES[material] || MATERIAL_PALETTES['emerald-jade'];
+  const activeDhikr = useMemo(() => getDhikrPreset(dhikrId), [dhikrId]);
   const progressInfo = useMemo(() => getTasbihProgress({ count, target }), [count, target]);
   const isAtMilestone = isTasbihMilestone(count, target) && count > 0;
-  const filledBeads = Math.round(progressInfo.progress * BEAD_COUNT);
   const progressPercent = Math.round(progressInfo.progress * 100);
+  const isVertical = orientation === 'vertical';
 
-  const handleTap = () => {
+  const handleAdvance = () => {
     const result = increment();
     if (result?.milestoneReached) {
       setLastMilestone(result.count);
@@ -101,9 +68,13 @@ export default function TasbihScreen() {
   };
 
   const handleCycleTarget = () => {
-    const currentIndex = TARGET_OPTIONS.indexOf(target);
-    const nextTarget = TARGET_OPTIONS[(currentIndex + 1) % TARGET_OPTIONS.length];
-    setTarget(nextTarget);
+    const currentIndex = TASBIH_TARGET_OPTIONS.indexOf(target);
+    const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % TASBIH_TARGET_OPTIONS.length : 0;
+    setTarget(TASBIH_TARGET_OPTIONS[nextIndex]);
+  };
+
+  const handleToggleOrientation = () => {
+    setOrientation(isVertical ? 'horizontal' : 'vertical');
   };
 
   const handleConfirmReset = () => {
@@ -131,131 +102,218 @@ export default function TasbihScreen() {
   const secondaryText = pocketMode ? 'rgba(255,255,255,0.16)' : theme.subText;
   const controlBg = pocketMode ? 'rgba(255,255,255,0.05)' : theme.utilityCardBg;
   const controlBorder = pocketMode ? 'rgba(255,255,255,0.1)' : theme.utilityCardBorder;
+  const targetLabel = target === null ? '∞' : String(target);
+
+  const counterRing = (
+    <Pressable
+      testID="tasbih-tap-area"
+      accessibilityRole="button"
+      accessibilityLabel={`Tasbih counter. Current count ${count} of ${targetLabel}. Tap to increment.`}
+      onPress={handleAdvance}
+      style={({ pressed }) => [
+        styles.tapArea,
+        isVertical && styles.tapAreaVerticalMode,
+        pressed && styles.tapAreaPressed,
+      ]}
+    >
+      {pocketMode ? (
+        <View
+          style={[
+            styles.counterRingOuter,
+            {
+              borderColor: 'rgba(255,255,255,0.12)',
+              backgroundColor: '#000000',
+            },
+          ]}
+        >
+          <Text testID="tasbih-count" style={[styles.countText, styles.pocketCountText]}>
+            {count}
+          </Text>
+          <Text style={styles.pocketHintText}>OLED Pocket Mode</Text>
+        </View>
+      ) : (
+        <LinearGradient
+          colors={theme.prayerCardGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[
+            styles.counterRingOuter,
+            isVertical && styles.counterRingCompact,
+            {
+              borderColor: isAtMilestone ? theme.brandLightGreen : materialTheme.ring,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.counterRingInner,
+              isVertical && styles.counterRingInnerCompact,
+            ]}
+          >
+            <Text style={styles.arabicText} numberOfLines={1}>
+              {activeDhikr.arabic}
+            </Text>
+            <Text
+              testID="tasbih-count"
+              style={[styles.countText, isVertical && styles.countTextCompact]}
+            >
+              {count}
+            </Text>
+            <Text style={styles.progressText}>
+              {target === null
+                ? 'Unlimited dhikr'
+                : progressInfo.complete
+                  ? 'Target reached'
+                  : `${progressInfo.remaining} remaining · ${progressPercent}%`}
+            </Text>
+            {isAtMilestone && (
+              <View testID="tasbih-milestone-badge" style={styles.milestoneBadge}>
+                <Text style={styles.milestoneBadgeText}>
+                  Milestone: {lastMilestone || count}
+                </Text>
+              </View>
+            )}
+          </View>
+        </LinearGradient>
+      )}
+    </Pressable>
+  );
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: surfaceBg }]} edges={['top', 'left', 'right']}>
-      <View style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Header */}
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerLeft}>
             <Text style={[styles.title, { color: primaryText }]}>Tasbih</Text>
             {!pocketMode && (
-              <Text style={[styles.subtitle, { color: secondaryText }]}>
-                Tap anywhere on the ring to count
+              <Text
+                testID="tasbih-daily-total"
+                style={[styles.subtitle, { color: secondaryText }]}
+              >
+                Today: {dailyTotal}
               </Text>
             )}
           </View>
 
-          <TouchableOpacity
-            testID="tasbih-target-pill"
-            accessibilityRole="button"
-            accessibilityLabel={`Target: ${target}. Tap to change target`}
-            onPress={handleCycleTarget}
-            style={[
-              styles.targetPill,
-              {
-                backgroundColor: pocketMode ? 'rgba(255,255,255,0.06)' : theme.utilityCardBg,
-                borderColor: pocketMode ? 'rgba(255,255,255,0.12)' : theme.utilityCardBorder,
-              },
-            ]}
-          >
-            <Text
+          <View style={styles.headerPills}>
+            {!pocketMode && (
+              <TouchableOpacity
+                testID="tasbih-orientation-toggle"
+                accessibilityRole="button"
+                accessibilityLabel={`Orientation: ${orientation}. Tap to switch.`}
+                onPress={handleToggleOrientation}
+                style={[
+                  styles.headerPill,
+                  {
+                    backgroundColor: theme.utilityCardBg,
+                    borderColor: theme.utilityCardBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.headerPillText, { color: theme.utilityCardText }]}>
+                  {isVertical ? '↕ Vertical' : '↔ Horizontal'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              testID="tasbih-target-pill"
+              accessibilityRole="button"
+              accessibilityLabel={`Target: ${targetLabel}. Tap to change target`}
+              onPress={handleCycleTarget}
               style={[
-                styles.targetPillText,
-                { color: pocketMode ? 'rgba(255,255,255,0.35)' : theme.utilityCardText },
+                styles.headerPill,
+                {
+                  backgroundColor: pocketMode ? 'rgba(255,255,255,0.06)' : theme.utilityCardBg,
+                  borderColor: pocketMode ? 'rgba(255,255,255,0.12)' : theme.utilityCardBorder,
+                },
               ]}
             >
-              Target: {target}
-            </Text>
-          </TouchableOpacity>
+              <Text
+                style={[
+                  styles.headerPillText,
+                  { color: pocketMode ? 'rgba(255,255,255,0.35)' : theme.utilityCardText },
+                ]}
+              >
+                Target: {targetLabel}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* Bead Arc Row */}
+        {/* Dhikr Preset Selector */}
         {!pocketMode && (
-          <View style={styles.beadArcSection} testID="tasbih-bead-arc">
-            <View style={[styles.beadCord, { borderColor: materialTheme.cord }]} />
-            <View style={styles.beadRow}>
-              {Array.from({ length: BEAD_COUNT }).map((_, index) => {
-                const isFilled = index < filledBeads;
-                const isCurrent = index === filledBeads - 1 && filledBeads > 0;
-                return (
-                  <View
-                    key={index}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dhikrRow}
+            testID="tasbih-dhikr-row"
+          >
+            {DHIKR_PRESETS.map((preset) => {
+              const isSelected = preset.id === activeDhikr.id;
+              return (
+                <TouchableOpacity
+                  key={preset.id}
+                  testID={`tasbih-dhikr-${preset.id}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => setDhikr(preset.id)}
+                  style={[
+                    styles.dhikrPill,
+                    {
+                      backgroundColor: isSelected
+                        ? isDark
+                          ? theme.brandDeepGreen
+                          : theme.brandEmerald
+                        : theme.card,
+                      borderColor: isSelected ? theme.brandLightGreen : theme.border,
+                    },
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.bead,
-                      {
-                        transform: [{ translateY: getBeadOffsetY(index) }],
-                        backgroundColor: isFilled ? materialTheme.active : materialTheme.idle,
-                        borderColor: isCurrent ? materialTheme.activeRim : 'transparent',
-                        borderWidth: isCurrent ? 2 : 0,
-                      },
-                      isCurrent && styles.currentBead,
+                      styles.dhikrPillText,
+                      { color: isSelected ? '#FFFFFF' : theme.text },
                     ]}
-                  />
-                );
-              })}
-            </View>
-          </View>
+                  >
+                    {preset.transliteration}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         )}
 
-        {/* Large Tap-Anywhere Counter Ring */}
-        <Pressable
-          testID="tasbih-tap-area"
-          accessibilityRole="button"
-          accessibilityLabel={`Tasbih counter. Current count ${count} of ${target}. Tap to increment.`}
-          onPress={handleTap}
-          style={({ pressed }) => [
-            styles.tapArea,
-            pressed && styles.tapAreaPressed,
-          ]}
-        >
-          {pocketMode ? (
-            <View
-              style={[
-                styles.counterRingOuter,
-                {
-                  borderColor: 'rgba(255,255,255,0.12)',
-                  backgroundColor: '#000000',
-                },
-              ]}
-            >
-              <Text testID="tasbih-count" style={[styles.countText, styles.pocketCountText]}>
-                {count}
-              </Text>
-              <Text style={styles.pocketHintText}>OLED Pocket Mode</Text>
-            </View>
-          ) : (
-            <LinearGradient
-              colors={theme.prayerCardGradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={[
-                styles.counterRingOuter,
-                {
-                  borderColor: isAtMilestone ? theme.brandLightGreen : materialTheme.ring,
-                },
-              ]}
-            >
-              <View style={styles.counterRingInner}>
-                <Text testID="tasbih-count" style={styles.countText}>
-                  {count}
-                </Text>
-                <Text style={styles.progressText}>
-                  {progressInfo.complete
-                    ? 'Target reached'
-                    : `${progressInfo.remaining} remaining · ${progressPercent}%`}
-                </Text>
-                {isAtMilestone && (
-                  <View testID="tasbih-milestone-badge" style={styles.milestoneBadge}>
-                    <Text style={styles.milestoneBadgeText}>
-                      Milestone: {lastMilestone || count}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </LinearGradient>
-          )}
-        </Pressable>
+        {/* Main Stage: Horizontal or Vertical Layout */}
+        {!pocketMode && isVertical ? (
+          <View style={styles.verticalStage} testID="tasbih-vertical-stage">
+            <View style={styles.verticalCounterColumn}>{counterRing}</View>
+            <TasbihBeadTrack
+              count={count}
+              material={material}
+              orientation="vertical"
+              onAdvance={handleAdvance}
+              isDark={isDark}
+            />
+          </View>
+        ) : (
+          <View style={styles.horizontalStage}>
+            {!pocketMode && (
+              <TasbihBeadTrack
+                count={count}
+                material={material}
+                orientation="horizontal"
+                onAdvance={handleAdvance}
+                isDark={isDark}
+              />
+            )}
+            {counterRing}
+          </View>
+        )}
 
         {/* Bottom Controls */}
         <View style={styles.controlsSection}>
@@ -263,7 +321,7 @@ export default function TasbihScreen() {
           {!pocketMode && (
             <View style={styles.materialRow} testID="tasbih-material-row">
               {TASBIH_MATERIALS.map((item) => {
-                const itemTheme = MATERIAL_THEMES[item];
+                const itemTheme = MATERIAL_PALETTES[item];
                 const isSelected = material === item;
                 return (
                   <TouchableOpacity
@@ -289,7 +347,7 @@ export default function TasbihScreen() {
                     <View
                       style={[
                         styles.materialDot,
-                        { backgroundColor: itemTheme.active },
+                        { backgroundColor: itemTheme.swatch },
                       ]}
                     />
                     <Text
@@ -371,7 +429,7 @@ export default function TasbihScreen() {
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -380,82 +438,96 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  container: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 24,
+    paddingBottom: 124,
     justifyContent: 'space-between',
+    gap: 14,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  headerLeft: {
+    flexShrink: 1,
+  },
+  headerPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   title: {
     fontFamily: 'Unbounded-Bold',
-    fontSize: 24,
+    fontSize: 22,
     letterSpacing: -0.4,
   },
   subtitle: {
     fontFamily: 'Syne-Bold',
     fontSize: 12,
-    marginTop: 4,
+    marginTop: 2,
   },
-  targetPill: {
+  headerPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  headerPillText: {
+    fontFamily: 'Syne-Bold',
+    fontSize: 11,
+  },
+  dhikrRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  dhikrPill: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
   },
-  targetPillText: {
+  dhikrPillText: {
     fontFamily: 'Syne-Bold',
     fontSize: 12,
   },
-  beadArcSection: {
-    height: 60,
-    justifyContent: 'center',
-    position: 'relative',
-    marginTop: 8,
-  },
-  beadCord: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    top: 28,
-    borderTopWidth: 2,
-    borderRadius: 999,
-  },
-  beadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-  },
-  bead: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-  },
-  currentBead: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-  },
-  tapArea: {
+  horizontalStage: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 12,
+    gap: 12,
+  },
+  verticalStage: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  verticalCounterColumn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tapArea: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 4,
+  },
+  tapAreaVerticalMode: {
+    marginVertical: 0,
   },
   tapAreaPressed: {
     transform: [{ scale: 0.98 }],
     opacity: 0.95,
   },
   counterRingOuter: {
-    width: 256,
-    height: 256,
-    borderRadius: 128,
+    width: 244,
+    height: 244,
+    borderRadius: 122,
     borderWidth: 5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -465,21 +537,42 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 6,
   },
+  counterRingCompact: {
+    width: 212,
+    height: 212,
+    borderRadius: 106,
+  },
   counterRingInner: {
-    width: 228,
-    height: 228,
-    borderRadius: 114,
+    width: 216,
+    height: 216,
+    borderRadius: 108,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
+  },
+  counterRingInnerCompact: {
+    width: 186,
+    height: 186,
+    borderRadius: 93,
+  },
+  arabicText: {
+    fontSize: 18,
+    color: 'rgba(255,255,255,0.92)',
+    marginBottom: 2,
+    textAlign: 'center',
   },
   countText: {
     fontFamily: 'Unbounded-Bold',
-    fontSize: 64,
+    fontSize: 58,
     color: '#FFFFFF',
-    lineHeight: 74,
+    lineHeight: 66,
+    fontVariant: ['tabular-nums'],
+  },
+  countTextCompact: {
+    fontSize: 48,
+    lineHeight: 56,
   },
   pocketCountText: {
     color: 'rgba(255,255,255,0.22)',
@@ -492,15 +585,15 @@ const styles = StyleSheet.create({
   },
   progressText: {
     fontFamily: 'Syne-Bold',
-    fontSize: 12,
+    fontSize: 11,
     color: 'rgba(255,255,255,0.86)',
-    marginTop: 6,
+    marginTop: 4,
     textAlign: 'center',
   },
   milestoneBadge: {
-    marginTop: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 999,
     backgroundColor: 'rgba(11, 46, 32, 0.35)',
     borderWidth: 1,
@@ -508,7 +601,7 @@ const styles = StyleSheet.create({
   },
   milestoneBadgeText: {
     fontFamily: 'Syne-Bold',
-    fontSize: 11,
+    fontSize: 10,
     color: '#E6F7E8',
   },
   controlsSection: {
