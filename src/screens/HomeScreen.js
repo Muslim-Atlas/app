@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, Image, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, RefreshControl, Alert, Platform, AppState, PanResponder, Modal, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Location from 'expo-location';
 import { MosqueContext } from '../context/MosqueContext';
 import { useTheme } from '../context/ThemeContext';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -26,12 +25,19 @@ import {
 import { registerBackgroundNotificationTask } from '../utils/backgroundNotificationTask';
 
 export default function HomeScreen({ navigation }) {
-  const { userLocation, userLocationName, isRefreshing, forceRefreshData } = React.useContext(MosqueContext);
+  const {
+    userLocation,
+    userLocationName,
+    isLocationLoading = false,
+    isRefreshing,
+    forceRefreshData,
+    refreshUserLocation,
+    error: locationError,
+  } = React.useContext(MosqueContext);
   const { theme } = useTheme();
   const { asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, notificationSettings } = usePrayerSettings();
-  const [location, setLocation] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
+  const loading = isLocationLoading;
+  const errorMsg = !userLocation && locationError ? locationError : '';
   const [todayPrayerTimes, setTodayPrayerTimes] = useState(null);
   const [prayerDate, setPrayerDate] = useState(null);
   const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -54,20 +60,23 @@ export default function HomeScreen({ navigation }) {
   }, []);
 
   const handleRefresh = async () => {
-    const activeCoords = userLocation?.coords || location?.coords;
+    const activeCoords = userLocation?.coords;
     if (activeCoords) {
       await fetchPrayerTimes(activeCoords.latitude, activeCoords.longitude);
     }
-    await forceRefreshData();
+    if (typeof refreshUserLocation === 'function') {
+      await refreshUserLocation({ respectCache: true });
+    } else if (typeof forceRefreshData === 'function') {
+      await forceRefreshData();
+    }
   };
 
   const lastPrayerFetchedCoords = useRef(null);
 
   useEffect(() => {
-    const active = userLocation || location;
-    if (!active?.coords) return;
-    const lat = active.coords.latitude;
-    const lng = active.coords.longitude;
+    if (!userLocation?.coords) return;
+    const lat = userLocation.coords.latitude;
+    const lng = userLocation.coords.longitude;
 
     const prev = lastPrayerFetchedCoords.current;
     const isNewLocation = !prev || Math.abs(prev.lat - lat) > 0.01 || Math.abs(prev.lng - lng) > 0.01;
@@ -76,42 +85,13 @@ export default function HomeScreen({ navigation }) {
       lastPrayerFetchedCoords.current = { lat, lng };
       fetchPrayerTimes(lat, lng);
     }
-  }, [userLocation, location]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        let { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          setErrorMsg('Permission to access location was denied');
-          return;
-        }
-        const lastKnown = await Promise.race([
-          Location.getLastKnownPositionAsync().catch(() => null),
-          new Promise(resolve => setTimeout(() => resolve(null), 500)),
-        ]);
-        const loc = lastKnown ?? await Promise.race([
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
-          new Promise(resolve => setTimeout(() => resolve(null), 10000)),
-        ]);
-        if (loc) {
-          setLocation(loc);
-        }
-      } catch (err) {
-        console.error(err);
-        setErrorMsg('Failed to initialize location data');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+  }, [userLocation]);
 
   // Recalculate local prayer times whenever location, custom settings or the date changes
   useEffect(() => {
-    const activeLoc = location || userLocation;
-    if (activeLoc) {
-      const lat = activeLoc.coords.latitude;
-      const lng = activeLoc.coords.longitude;
+    if (userLocation?.coords) {
+      const lat = userLocation.coords.latitude;
+      const lng = userLocation.coords.longitude;
       const times = calculatePrayerTimes(lat, lng, currentTime, {
         asrMethod,
         prayerOffsets,
@@ -123,7 +103,7 @@ export default function HomeScreen({ navigation }) {
       setTodayPrayerTimes(times);
       updateAppWidgets().catch(console.error);
     }
-  }, [location, userLocation, asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timezone, apiTimings, currentTime.getDate()]);
+  }, [userLocation, asrMethod, prayerOffsets, calculationMethod, highLatitudeRule, timezone, apiTimings, currentTime.getDate()]);
 
   // ---------------------------------------------------------------------------
   // Prayer notifications: request permission once + reschedule on any change
@@ -148,7 +128,7 @@ export default function HomeScreen({ navigation }) {
   // Reschedule whenever coordinates, prayer settings, or notification settings change.
   // This covers: toggling a prayer on/off, changing pre-reminder minutes,
   // changing calculation method / offsets, or moving to a new location.
-  const activeCoords = location?.coords || userLocation?.coords;
+  const activeCoords = userLocation?.coords;
   const activeLat = activeCoords?.latitude ?? null;
   const activeLng = activeCoords?.longitude ?? null;
 

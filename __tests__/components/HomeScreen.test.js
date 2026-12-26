@@ -415,4 +415,66 @@ describe('HomeScreen prayer day navigation (MA-16)', () => {
     expect(getByText('Live for today')).toBeTruthy();
     expect(getByTestId('countdown-next-prayer')).toHaveTextContent(`${todayNextPrayerName} starts in`);
   });
+
+  it('recalculates prayer times immediately when MosqueContext.userLocation changes (MA-24)', async () => {
+    Location.getLastKnownPositionAsync.mockResolvedValue({
+      coords: { latitude: 51.5074, longitude: -0.1278 },
+    });
+    const baseCtx = {
+      userLocation: { coords: { latitude: 51.5074, longitude: -0.1278 } },
+      userLocationName: 'London',
+      searchLocationName: 'London',
+      isLocationLoading: false,
+      isRefreshing: false,
+      forceRefreshData: jest.fn(() => Promise.resolve()),
+      refreshUserLocation: jest.fn(() => Promise.resolve()),
+    };
+    const navigation = { navigate: jest.fn() };
+    prayerEngine.calculatePrayerTimes.mockClear();
+
+    const { rerender } = render(
+      <ThemeProvider>
+        <PrayerSettingsProvider>
+          <MosqueContext.Provider value={baseCtx}>
+            <HomeScreen navigation={navigation} />
+          </MosqueContext.Provider>
+        </PrayerSettingsProvider>
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(prayerEngine.calculatePrayerTimes).toHaveBeenCalledWith(
+        51.5074,
+        -0.1278,
+        expect.any(Date),
+        expect.any(Object)
+      );
+    });
+
+    prayerEngine.calculatePrayerTimes.mockClear();
+    rerender(
+      <ThemeProvider>
+        <PrayerSettingsProvider>
+          <MosqueContext.Provider
+            value={{
+              ...baseCtx,
+              userLocation: { coords: { latitude: 52.4862, longitude: -1.8904 } },
+              userLocationName: 'Birmingham',
+            }}
+          >
+            <HomeScreen navigation={navigation} />
+          </MosqueContext.Provider>
+        </PrayerSettingsProvider>
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(prayerEngine.calculatePrayerTimes).toHaveBeenCalledWith(
+        52.4862,
+        -1.8904,
+        expect.any(Date),
+        expect.any(Object)
+      );
+    });
+  });
 });

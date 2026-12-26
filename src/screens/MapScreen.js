@@ -456,6 +456,7 @@ export default function MapScreen({ route, navigation }) {
 
     // If switching to food and no food is loaded yet, fetch it on-demand
     if (activeCategory === 'food' && halalFood.length === 0 && !isAutoFetchingRef.current) {
+      lastAutoFetchedCoords.current = { lat, lng };
       isAutoFetchingRef.current = true;
       searchHalalFood(lat, lng, origin, 20, false).finally(() => {
         isAutoFetchingRef.current = false;
@@ -463,11 +464,21 @@ export default function MapScreen({ route, navigation }) {
       return;
     }
 
-    const prev = lastAutoFetchedCoords.current;
-    const dist = prev ? haversineDistance(prev.lat, prev.lng, lat, lng) : Infinity;
+    // Symmetrically handle mosque category when no mosques are loaded yet
+    if (activeCategory === 'mosque' && mosques.length === 0 && !isAutoFetchingRef.current) {
+      lastAutoFetchedCoords.current = { lat, lng };
+      isAutoFetchingRef.current = true;
+      searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, false).finally(() => {
+        isAutoFetchingRef.current = false;
+      });
+      return;
+    }
 
-    // Only fetch if coordinates have never been fetched or origin moved > 2000m
-    if (dist > 2000 && !isAutoFetchingRef.current) {
+    const prev = lastAutoFetchedCoords.current;
+    const isNewGridCell = !prev || gridKey(prev.lat, prev.lng) !== gridKey(lat, lng);
+
+    // Fetch if coordinates have never been fetched or moved into a different ~1.1 km grid cell
+    if (isNewGridCell && !isAutoFetchingRef.current) {
       lastAutoFetchedCoords.current = { lat, lng };
       isAutoFetchingRef.current = true;
 
