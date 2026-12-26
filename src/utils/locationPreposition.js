@@ -26,6 +26,9 @@ const POI_TYPES = new Set([
 ]);
 
 function isAreaType(type) {
+  if (typeof type !== 'string') {
+    return false;
+  }
   return (
     AREA_TYPES.has(type) ||
     type.startsWith('sublocality') ||
