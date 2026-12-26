@@ -1,5 +1,3 @@
-const DEFAULT_CUISINE = 'Halal Eatery';
-
 const GENERIC_TYPES = new Set([
   'restaurant',
   'halal_restaurant',
@@ -8,6 +6,8 @@ const GENERIC_TYPES = new Set([
   'establishment',
   'store',
   'tourist_attraction',
+  'meal_delivery',
+  'meal_takeaway',
 ]);
 
 const DISPLAY_NAME_OVERRIDES = {
@@ -16,8 +16,6 @@ const DISPLAY_NAME_OVERRIDES = {
   steakhouse: 'Steakhouse',
   'fast food restaurant': 'Fast Food',
   'middle eastern restaurant': 'Middle Eastern',
-  'meal takeaway': 'Takeaway',
-  'meal delivery': 'Delivery',
   'ice cream shop': 'Ice Cream',
   'dessert shop': 'Desserts',
   'coffee shop': 'Coffee Shop',
@@ -67,9 +65,23 @@ const TYPE_CUISINE_MAP = {
   coffee_shop: 'Coffee Shop',
   dessert_shop: 'Desserts',
   ice_cream_shop: 'Ice Cream',
-  meal_takeaway: 'Takeaway',
-  meal_delivery: 'Delivery',
 };
+
+const NON_CUISINE_LABELS = new Set([
+  'restaurant',
+  'halal restaurant',
+  'halal eatery',
+  'food',
+  'point of interest',
+  'establishment',
+  'meal delivery',
+  'meal takeaway',
+  'delivery',
+  'takeaway',
+  'take out',
+  'takeout',
+  'food delivery',
+]);
 
 function normalizeDisplayName(rawText) {
   if (typeof rawText !== 'string') return null;
@@ -77,13 +89,7 @@ function normalizeDisplayName(rawText) {
   if (!trimmed) return null;
 
   const lower = trimmed.toLowerCase();
-  if (
-    lower === 'restaurant' ||
-    lower === 'halal restaurant' ||
-    lower === 'food' ||
-    lower === 'point of interest' ||
-    lower === 'establishment'
-  ) {
+  if (NON_CUISINE_LABELS.has(lower)) {
     return null;
   }
 
@@ -108,11 +114,11 @@ function normalizeDisplayName(rawText) {
  * Priority:
  * 1. `place.primaryTypeDisplayName.text` (normalized)
  * 2. `place.primaryType` / `place.types` curated lookup map
- * 3. Fallback: `"Halal Eatery"`
+ * 3. Returns `null` when no real cuisine type is available (never shows generic/service labels).
  */
 export function getCuisineCategory(place) {
   if (!place || typeof place !== 'object') {
-    return DEFAULT_CUISINE;
+    return null;
   }
 
   // Priority 1: Google Places primaryTypeDisplayName
@@ -139,6 +145,6 @@ export function getCuisineCategory(place) {
     }
   }
 
-  // Priority 3: Graceful fallback
-  return DEFAULT_CUISINE;
+  // No specific cuisine found — render nothing
+  return null;
 }

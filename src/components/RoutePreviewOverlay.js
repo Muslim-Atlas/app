@@ -270,7 +270,7 @@ export default function RoutePreviewOverlay({
               <Text style={styles.originLabel} numberOfLines={1}>
                 <MaterialCommunityIcons name={activeCategory === 'food' ? 'silverware-fork-knife' : 'mosque'} size={18} color={theme.text} /> {mosque.displayName?.text || mosque.name}
               </Text>
-              {activeCategory === 'food' && (
+              {activeCategory === 'food' && getCuisineCategory(mosque) && (
                 <Text
                   testID="route-cuisine-label"
                   style={[

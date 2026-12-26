@@ -19,6 +19,9 @@ const CuisineBadge = React.memo(function CuisineBadge({
   const { theme } = useTheme();
   const isDark = theme?.mode === 'dark';
   const label = getCuisineCategory(place);
+  if (!label) {
+    return null;
+  }
   const backgroundColor = isDark ? CUISINE_BADGE_COLORS.darkBg : CUISINE_BADGE_COLORS.lightBg;
   const color = isDark ? CUISINE_BADGE_COLORS.darkText : CUISINE_BADGE_COLORS.lightText;
 

@@ -44,15 +44,19 @@ describe('getCuisineCategory', () => {
     ).toBe('Pizza');
   });
 
-  it('falls back to "Halal Eatery" when only generic types or empty inputs exist (Priority 3)', () => {
+  it('returns null for generic, service, or empty inputs (never shows Delivery/Takeaway/Halal Eatery)', () => {
     expect(
       getCuisineCategory({ types: ['restaurant', 'food', 'point_of_interest'] })
-    ).toBe('Halal Eatery');
-    expect(getCuisineCategory({ primaryTypeDisplayName: { text: 'Restaurant' } })).toBe(
-      'Halal Eatery'
-    );
-    expect(getCuisineCategory({})).toBe('Halal Eatery');
-    expect(getCuisineCategory(null)).toBe('Halal Eatery');
-    expect(getCuisineCategory(undefined)).toBe('Halal Eatery');
+    ).toBeNull();
+    expect(getCuisineCategory({ types: ['meal_delivery', 'restaurant'] })).toBeNull();
+    expect(getCuisineCategory({ types: ['meal_takeaway'] })).toBeNull();
+    expect(getCuisineCategory({ primaryTypeDisplayName: { text: 'Meal Delivery' } })).toBeNull();
+    expect(getCuisineCategory({ primaryTypeDisplayName: { text: 'Delivery' } })).toBeNull();
+    expect(getCuisineCategory({ primaryTypeDisplayName: { text: 'Takeaway' } })).toBeNull();
+    expect(getCuisineCategory({ primaryTypeDisplayName: { text: 'Halal Eatery' } })).toBeNull();
+    expect(getCuisineCategory({ primaryTypeDisplayName: { text: 'Restaurant' } })).toBeNull();
+    expect(getCuisineCategory({})).toBeNull();
+    expect(getCuisineCategory(null)).toBeNull();
+    expect(getCuisineCategory(undefined)).toBeNull();
   });
 });
