@@ -67,9 +67,9 @@ export default function LiquidGlassSurface({
   }, []);
 
   const surfaceColors = {
-    border: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.10)',
-    highlight: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.78)',
-    tint: isDark ? 'rgba(18, 38, 28, 0.72)' : 'rgba(255, 255, 255, 0.76)',
+    border: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.90)',
+    highlight: isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.95)',
+    tint: isDark ? 'rgba(18, 38, 28, 0.78)' : 'rgba(255, 255, 255, 0.72)',
     solid: theme.card,
   };
 
@@ -157,21 +157,8 @@ export default function LiquidGlassSurface({
             {
               borderRadius,
               backgroundColor: isDark
-                ? 'rgba(18, 38, 28, 0.56)'
-                : 'rgba(255, 255, 255, 0.58)',
-            },
-          ]}
-        />
-        <View
-          pointerEvents="none"
-          style={[
-            styles.specularRim,
-            {
-              borderRadius,
-              borderTopColor: surfaceColors.highlight,
-              borderLeftColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.58)',
-              borderRightColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.36)',
-              borderBottomColor: isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.08)',
+                ? 'rgba(18, 38, 28, 0.68)'
+                : 'rgba(255, 255, 255, 0.72)',
             },
           ]}
         />
@@ -180,10 +167,11 @@ export default function LiquidGlassSurface({
           style={[
             styles.innerSheen,
             {
-              borderRadius,
+              borderTopLeftRadius: borderRadius,
+              borderTopRightRadius: borderRadius,
               backgroundColor: isDark
-                ? 'rgba(255, 255, 255, 0.05)'
-                : 'rgba(255, 255, 255, 0.24)',
+                ? 'rgba(255, 255, 255, 0.08)'
+                : 'rgba(255, 255, 255, 0.42)',
             },
           ]}
         />
@@ -223,28 +211,25 @@ export default function LiquidGlassSurface({
 
 const styles = StyleSheet.create({
   base: {
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: 'hidden',
   },
   shadow: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
-    elevation: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
+    elevation: 8,
   },
   specularRim: {
     ...StyleSheet.absoluteFillObject,
-    borderTopWidth: 1.5,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
+    borderTopWidth: 1,
   },
   innerSheen: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: '46%',
+    height: '44%',
   },
 });
