@@ -19,7 +19,7 @@ import {
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 const MAX_RESULT_COUNT = 20;
 const PLACES_FIELD_MASK =
-  'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount';
+  'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.primaryType,places.primaryTypeDisplayName,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount';
 
 export const MosqueProvider = ({ children }) => {
   const [userLocation, setUserLocation] = useState(null);
