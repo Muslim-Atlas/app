@@ -235,6 +235,7 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
       snapPoints={SNAP_POINTS}
       topInset={resolvedTopInset}
       onChange={handleSheetChange}
+      enableDynamicSizing={false}
       enablePanDownToClose={false}
       backgroundStyle={sheetBackgroundStyle}
       handleIndicatorStyle={handleIndicatorStyle}
