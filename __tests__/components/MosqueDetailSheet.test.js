@@ -94,6 +94,53 @@ describe('MosqueDetailSheet Opening Hours removal', () => {
     expect(queryByText('Opening Hours')).toBeNull();
     expect(queryByText('View full weekly schedule')).toBeNull();
     expect(queryByText('Hide weekly schedule')).toBeNull();
+    expect(queryByText('Pakistani')).toBeNull();
+  });
+
+  it('renders CuisineBadge prominently for food spots and not for mosques (MA-28)', async () => {
+    const sampleFood = {
+      ...SAMPLE_MOSQUE,
+      id: 'food-123',
+      displayName: { text: 'Tayyabs' },
+      primaryTypeDisplayName: { text: 'Pakistani Restaurant' },
+    };
+
+    const contextValue = {
+      fetchPlaceDeepData: jest.fn(async () => ({
+        details: { regularOpeningHours: sampleFood.regularOpeningHours },
+        transit: [],
+        nearbyMosques: [],
+      })),
+      fetchPlaceFromFirebase: jest.fn(),
+      getCrowdsourcedData: jest.fn(() => null),
+      setSearchOrigin: jest.fn(),
+      setSearchLocationName: jest.fn(),
+      searchArea: jest.fn(),
+      searchHalalFood: jest.fn(),
+    };
+
+    const { getByTestId, getByText } = render(
+      <AuthProvider>
+        <ThemeProvider>
+          <PreferencesProvider>
+            <MosqueContext.Provider value={contextValue}>
+              <MosqueDetailSheet
+                mosque={sampleFood}
+                userLocation={{ coords: { latitude: 51.517, longitude: -0.065 } }}
+                mosques={[sampleFood]}
+                activeCategory="food"
+                onClose={jest.fn()}
+              />
+            </MosqueContext.Provider>
+          </PreferencesProvider>
+        </ThemeProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('cuisine-badge')).toBeTruthy();
+      expect(getByText('Pakistani')).toBeTruthy();
+    });
   });
 });
 

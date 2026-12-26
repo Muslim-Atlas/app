@@ -14,6 +14,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { formatDuration } from '../utils/formatDuration';
+import CuisineBadge from './CuisineBadge';
 
 const SNAP_POINTS = ['12%', '45%', '90%'];
 
@@ -76,10 +77,13 @@ const PlaceRow = React.memo(function PlaceRow({
         <Text style={[styles.placeName, { color: theme.text }]} numberOfLines={1}>
           {item.displayName?.text || item.name}
         </Text>
-        <Text style={[styles.placeRating, { color: theme.primary }]}>
-          <Ionicons name="star" size={14} color="#fbc02d" />{' '}
-          {item.rating ? item.rating.toFixed(1) : 'New'}
-        </Text>
+        <View style={styles.placeMetaRow}>
+          <Text style={[styles.placeRating, { color: theme.primary }]}>
+            <Ionicons name="star" size={14} color="#fbc02d" />{' '}
+            {item.rating ? item.rating.toFixed(1) : 'New'}
+          </Text>
+          {activeCategory === 'food' ? <CuisineBadge place={item} compact /> : null}
+        </View>
         {item.formattedAddress ? (
           <Text style={[styles.placeAddress, { color: theme.subText }]} numberOfLines={1}>
             {item.formattedAddress}
@@ -292,9 +296,15 @@ const styles = StyleSheet.create({
     fontFamily: 'Unbounded-Bold',
     letterSpacing: -0.3,
   },
+  placeMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
   placeRating: {
     fontSize: 13,
-    marginTop: 2,
     fontFamily: 'Syne-Bold',
   },
   placeAddress: {

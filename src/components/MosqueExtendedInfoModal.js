@@ -18,6 +18,8 @@ import { useAuth } from '../context/AuthContext';
 import LoginModal from './LoginModal';
 import ContributionFlowModal from './ContributionFlowModal';
 import SuggestEditModal from './SuggestEditModal';
+import CuisineBadge from './CuisineBadge';
+import { getCuisineCategory } from '../utils/cuisineHelper';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { parseOpeningHours, getTodayOpeningHours } from '../utils/openingHours';
@@ -26,10 +28,10 @@ const MosqueExtendedInfoModal = ({
   visible,
   onClose,
   mosque,
+  activeCategory = 'mosque',
   crowdsourcedData,
   openingHours,
   deepLoading = false,
-  activeCategory = 'mosque',
 }) => {
   const isFood = activeCategory === 'food';
   const insets = useSafeAreaInsets();
@@ -197,6 +199,21 @@ const MosqueExtendedInfoModal = ({
         </View>
 
         <ScrollView contentContainerStyle={styles.content}>
+          {activeCategory === 'food' && Boolean(getCuisineCategory(mosque)) && (
+            <View
+              style={[
+                styles.section,
+                styles.cuisineOverviewCard,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)',
+                },
+              ]}
+            >
+              <Text style={[styles.cuisineOverviewLabel, { color: theme.subText }]}>Cuisine</Text>
+              <CuisineBadge place={mosque} />
+            </View>
+          )}
           <View
             style={[
               styles.section,
@@ -450,6 +467,20 @@ const styles = StyleSheet.create({
     fontFamily: 'Unbounded-Bold',
     color: '#0f172a',
     flex: 1,
+  },
+  cuisineOverviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+  },
+  cuisineOverviewLabel: {
+    fontSize: 13,
+    fontFamily: 'Syne-Bold',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   closeBtn: {
     width: 32,
