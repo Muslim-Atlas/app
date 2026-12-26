@@ -951,7 +951,7 @@ export default function MapScreen({ route, navigation }) {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={[]}>
       <LocationSearchModal 
         visible={searchModalVisible} 
         onClose={() => setSearchModalVisible(false)} 
