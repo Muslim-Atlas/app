@@ -106,4 +106,47 @@ describe('Quran service (MA-38)', () => {
     await expect(fetchTranslationsList()).resolves.toEqual({ translations: [{ id: 20, name: 'English' }] });
     await expect(fetchReciters()).resolves.toEqual({ recitations: [{ id: 7, name: 'Reciter' }] });
   });
+
+  it('falls back to public Quran.com API v4 when EXPO_PUBLIC_QURAN_PROXY_URL is unset', async () => {
+    delete process.env.EXPO_PUBLIC_QURAN_PROXY_URL;
+    const catalog = makeCatalog();
+    const publicVerses = Array.from({ length: 7 }, (_, index) => ({
+      id: index + 1,
+      verse_number: index + 1,
+      verse_key: `1:${index + 1}`,
+      text_uthmani: `آية ${index + 1}`,
+      text_indopak_nastaleeq: `آیت ${index + 1}`,
+    }));
+    global.fetch.mockImplementation((url) => {
+      if (url.includes('/chapters?')) return Promise.resolve(response(catalog));
+      if (url.includes('/resources/translations?')) {
+        return Promise.resolve(response({ translations: [{ id: 20, name: 'English' }] }));
+      }
+      if (url.includes('/resources/recitations?')) {
+        return Promise.resolve(response({ recitations: [{ id: 7, name: 'Reciter' }] }));
+      }
+      return Promise.resolve(response({ verses: publicVerses }));
+    });
+
+    await expect(fetchChapters()).resolves.toEqual(catalog);
+    await expect(fetchTranslationsList()).resolves.toEqual({ translations: [{ id: 20, name: 'English' }] });
+    await expect(fetchReciters()).resolves.toEqual({ recitations: [{ id: 7, name: 'Reciter' }] });
+    const verses = await fetchSurahVerses(1);
+    expect(verses).toHaveLength(7);
+    expect(verses[0].chapter_id).toBe(1);
+    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.quran.com/api/v4/chapters?language=en',
+      'https://api.quran.com/api/v4/resources/translations?language=en',
+      'https://api.quran.com/api/v4/resources/recitations?language=en',
+      'https://api.quran.com/api/v4/verses/by_chapter/1?fields=text_uthmani%2Ctext_indopak_nastaleeq&per_page=300&page=1',
+    ]);
+  });
+
+  it('rejects invalid or insecure proxy URLs when explicitly configured', async () => {
+    process.env.EXPO_PUBLIC_QURAN_PROXY_URL = 'http://insecure.example.com';
+    await expect(fetchChapters()).rejects.toMatchObject({ code: 'PROXY_HTTPS_REQUIRED' });
+
+    process.env.EXPO_PUBLIC_QURAN_PROXY_URL = 'not-a-url';
+    await expect(fetchChapters()).rejects.toMatchObject({ code: 'PROXY_URL_INVALID' });
+  });
 });
