@@ -13,7 +13,7 @@ const generateSessionToken = () => {
   });
 };
 
-export default function LocationSearchModal({ visible, onClose, onSelect }) {
+export default function LocationSearchModal({ visible, onClose, onSelect, onSelectCurrentLocation }) {
   const { theme } = useTheme();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -82,7 +82,7 @@ export default function LocationSearchModal({ visible, onClose, onSelect }) {
     
     const isMosque = types.includes('mosque') || types.includes('place_of_worship');
 
-    onSelect({ placeId, text, isMosque });
+    onSelect({ placeId, text, isMosque, types });
   };
 
   const renderItem = ({ item }) => {
@@ -143,6 +143,32 @@ export default function LocationSearchModal({ visible, onClose, onSelect }) {
           </TouchableOpacity>
         </View>
 
+        {onSelectCurrentLocation && (
+          <TouchableOpacity
+            style={[
+              styles.currentLocationRow,
+              { backgroundColor: theme.card, borderBottomColor: theme.border },
+            ]}
+            onPress={onSelectCurrentLocation}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Your Location"
+            testID="your-location-option"
+          >
+            <View style={[styles.currentLocationIcon, { backgroundColor: theme.chipBg }]}>
+              <Ionicons name="navigate" size={20} color={theme.primary} />
+            </View>
+            <View style={styles.resultTextContainer}>
+              <Text style={[styles.currentLocationTitle, { color: theme.primary }]}>
+                Your Location
+              </Text>
+              <Text style={[styles.secondaryText, { color: theme.subText }]}>
+                Return to your current area
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
+
         {isLoading && (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="small" color={theme.primary} />
@@ -202,6 +228,25 @@ const styles = StyleSheet.create({
     marginLeft: 16,
   },
   cancelBtnText: {
+    fontSize: 16,
+    fontFamily: 'Unbounded-Bold',
+  },
+  currentLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  currentLocationIcon: {
+    marginRight: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  currentLocationTitle: {
     fontSize: 16,
     fontFamily: 'Unbounded-Bold',
   },

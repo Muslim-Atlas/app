@@ -16,6 +16,7 @@ import { MosqueContext } from '../context/MosqueContext';
 import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import MosqueExtendedInfoModal from './MosqueExtendedInfoModal';
+import CuisineBadge from './CuisineBadge';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { formatDuration } from '../utils/formatDuration';
 
@@ -72,10 +73,10 @@ const MosqueDetailSheet = React.forwardRef(
     }, [mosque?.id, getCrowdsourcedData]);
 
     useEffect(() => {
-      if (mosque?.id) {
+      if (mosque?.id && activeCategory === 'mosque') {
         fetchPlaceFromFirebase(mosque.id);
       }
-    }, [mosque?.id, fetchPlaceFromFirebase]);
+    }, [mosque?.id, activeCategory, fetchPlaceFromFirebase]);
 
     // ── Computed values ──
     const distance = useMemo(() => {
@@ -131,11 +132,12 @@ const MosqueDetailSheet = React.forwardRef(
 
     const handleWebsite = useCallback(() => {
       if (!details?.websiteUri) {
-        Alert.alert('No Website', 'No website available for this mosque.');
+        const placeType = activeCategory === 'food' ? 'restaurant' : 'mosque';
+        Alert.alert('No Website', `No website available for this ${placeType}.`);
         return;
       }
       Linking.openURL(details.websiteUri);
-    }, [details]);
+    }, [details, activeCategory]);
 
 
 
@@ -258,8 +260,12 @@ const MosqueDetailSheet = React.forwardRef(
             <Ionicons name="location-sharp" size={14} color="#6366F1" /> {formatDistance(distance)} • {mosque.formattedAddress}
           </Text>
  
-          {/* ── Quick Amenities Row ── */}
-          {activeCategory === 'mosque' && crowdsourcedData && (
+          {/* ── Cuisine Category (Food) / Quick Amenities Row (Mosque) ── */}
+          {activeCategory === 'food' ? (
+            <View style={styles.quickAmenitiesRow}>
+              <CuisineBadge place={mosque} />
+            </View>
+          ) : crowdsourcedData ? (
             <View style={styles.quickAmenitiesRow}>
               {crowdsourcedData.hasWomens && (
                 <View style={[styles.amenityChip, { backgroundColor: theme.chipBg }]}>
@@ -280,7 +286,7 @@ const MosqueDetailSheet = React.forwardRef(
                 </View>
               )}
             </View>
-          )}
+          ) : null}
  
           {/* ── Photo & Prayer Times Overlay ── */}
           <View style={[styles.photoWrapper, activeCategory === 'food' && { height: 160 }]}>
@@ -511,6 +517,7 @@ const MosqueDetailSheet = React.forwardRef(
           visible={infoModalVisible}
           onClose={() => setInfoModalVisible(false)}
           mosque={mosque}
+          activeCategory={activeCategory}
           crowdsourcedData={crowdsourcedData}
           openingHours={details?.regularOpeningHours || mosque?.regularOpeningHours}
           deepLoading={deepLoading}

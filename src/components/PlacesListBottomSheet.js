@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -14,8 +14,9 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { formatDuration } from '../utils/formatDuration';
+import CuisineBadge from './CuisineBadge';
 
-const SNAP_POINTS = ['20%', '50%', '90%'];
+const SNAP_POINTS = ['20%', '50%', '100%'];
 
 function getPlacePhotoUrl(item) {
   const apiKey = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -76,10 +77,13 @@ const PlaceRow = React.memo(function PlaceRow({
         <Text style={[styles.placeName, { color: theme.text }]} numberOfLines={1}>
           {item.displayName?.text || item.name}
         </Text>
-        <Text style={[styles.placeRating, { color: theme.primary }]}>
-          <Ionicons name="star" size={14} color="#fbc02d" />{' '}
-          {item.rating ? item.rating.toFixed(1) : 'New'}
-        </Text>
+        <View style={styles.placeMetaRow}>
+          <Text style={[styles.placeRating, { color: theme.primary }]}>
+            <Ionicons name="star" size={14} color="#fbc02d" />{' '}
+            {item.rating ? item.rating.toFixed(1) : 'New'}
+          </Text>
+          {activeCategory === 'food' ? <CuisineBadge place={item} compact /> : null}
+        </View>
         {item.formattedAddress ? (
           <Text style={[styles.placeAddress, { color: theme.subText }]} numberOfLines={1}>
             {item.formattedAddress}
@@ -110,6 +114,7 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
     onSelectPlace,
     onSearchWiderArea,
     initialIndex = 0,
+    topInset,
     onChange,
   },
   ref
@@ -117,6 +122,17 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const { formatDistance } = usePreferences();
+  const [sheetIndex, setSheetIndex] = useState(initialIndex);
+  const isFullyExpanded = sheetIndex === SNAP_POINTS.length - 1;
+  const resolvedTopInset = topInset !== undefined ? topInset : insets.top + 68;
+
+  const handleSheetChange = useCallback(
+    (index) => {
+      setSheetIndex(index);
+      onChange?.(index);
+    },
+    [onChange]
+  );
 
   const countLabel = useMemo(
     () => getPlaceCountLabel(places.length, activeCategory),
@@ -195,8 +211,15 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
   );
 
   const sheetBackgroundStyle = useMemo(
-    () => [styles.sheetBackground, { backgroundColor: theme.card }],
-    [theme.card]
+    () => [
+      styles.sheetBackground,
+      {
+        backgroundColor: theme.card,
+        borderTopLeftRadius: isFullyExpanded ? 0 : 24,
+        borderTopRightRadius: isFullyExpanded ? 0 : 24,
+      },
+    ],
+    [theme.card, isFullyExpanded]
   );
 
   const handleIndicatorStyle = useMemo(
@@ -214,8 +237,9 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
       ref={ref}
       index={initialIndex}
       snapPoints={SNAP_POINTS}
-      topInset={insets.top + 68}
-      onChange={onChange}
+      topInset={resolvedTopInset}
+      onChange={handleSheetChange}
+      enableDynamicSizing={false}
       enablePanDownToClose={false}
       backgroundStyle={sheetBackgroundStyle}
       handleIndicatorStyle={handleIndicatorStyle}
@@ -292,9 +316,15 @@ const styles = StyleSheet.create({
     fontFamily: 'Unbounded-Bold',
     letterSpacing: -0.3,
   },
+  placeMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
   placeRating: {
     fontSize: 13,
-    marginTop: 2,
     fontFamily: 'Syne-Bold',
   },
   placeAddress: {

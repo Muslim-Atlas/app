@@ -18,6 +18,8 @@ import { useAuth } from '../context/AuthContext';
 import LoginModal from './LoginModal';
 import ContributionFlowModal from './ContributionFlowModal';
 import SuggestEditModal from './SuggestEditModal';
+import CuisineBadge from './CuisineBadge';
+import { getCuisineCategory } from '../utils/cuisineHelper';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { parseOpeningHours, getTodayOpeningHours } from '../utils/openingHours';
@@ -26,10 +28,12 @@ const MosqueExtendedInfoModal = ({
   visible,
   onClose,
   mosque,
+  activeCategory = 'mosque',
   crowdsourcedData,
   openingHours,
   deepLoading = false,
 }) => {
+  const isFood = activeCategory === 'food';
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const { user, isLoggedIn } = useAuth();
@@ -195,6 +199,21 @@ const MosqueExtendedInfoModal = ({
         </View>
 
         <ScrollView contentContainerStyle={styles.content}>
+          {activeCategory === 'food' && Boolean(getCuisineCategory(mosque)) && (
+            <View
+              style={[
+                styles.section,
+                styles.cuisineOverviewCard,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)',
+                },
+              ]}
+            >
+              <Text style={[styles.cuisineOverviewLabel, { color: theme.subText }]}>Cuisine</Text>
+              <CuisineBadge place={mosque} />
+            </View>
+          )}
           <View
             style={[
               styles.section,
@@ -342,80 +361,88 @@ const MosqueExtendedInfoModal = ({
             ) : null}
           </View>
 
-          <View style={[styles.section, { backgroundColor: theme.card }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Amenities</Text>
-            
-            <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
-               <MaterialCommunityIcons name="human-male-female" size={24} color={theme.text} style={styles.amenityIcon} />
-              <View style={styles.amenityTextContainer}>
-                <Text style={[styles.amenityLabel, { color: theme.text }]}>Women's Section</Text>
-                {renderTrustScore('hasWomens', getFieldValue('hasWomens'))}
-              </View>
-            </View>
-
-            <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
-               <Ionicons name="accessibility-outline" size={24} color={theme.text} style={styles.amenityIcon} />
-              <View style={styles.amenityTextContainer}>
-                <Text style={[styles.amenityLabel, { color: theme.text }]}>Wheelchair Accessible</Text>
-                {renderTrustScore('wheelchair', getFieldValue('wheelchair'))}
-              </View>
-            </View>
-
-            <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
-                <MaterialCommunityIcons name="water-outline" size={24} color={theme.text} style={styles.amenityIcon} />
-              <View style={styles.amenityTextContainer}>
-                <Text style={[styles.amenityLabel, { color: theme.text }]}>Wudu Facilities</Text>
-                {renderTrustScore('wudu', getFieldValue('wudu'))}
-              </View>
-            </View>
-          </View>
-
-          <View style={[styles.section, { backgroundColor: theme.card }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Jummah Times</Text>
-            {crowdsourcedData?.jummahTimes?.length > 0 ? (
-              crowdsourcedData.jummahTimes.map((time, idx) => (
-                <View key={idx} style={[styles.timeRow, { borderBottomColor: theme.border }]}>
-                  <MaterialCommunityIcons name="mosque" size={20} color={theme.text} style={styles.timeIcon} />
-                  <Text style={[styles.timeText, { color: theme.text }]}>{time}</Text>
+          {!isFood && (
+            <>
+              <View style={[styles.section, { backgroundColor: theme.card }]}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>Amenities</Text>
+                
+                <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
+                   <MaterialCommunityIcons name="human-male-female" size={24} color={theme.text} style={styles.amenityIcon} />
+                  <View style={styles.amenityTextContainer}>
+                    <Text style={[styles.amenityLabel, { color: theme.text }]}>Women's Section</Text>
+                    {renderTrustScore('hasWomens', getFieldValue('hasWomens'))}
+                  </View>
                 </View>
-              ))
-            ) : (
-              <Text style={[styles.noDataText, { color: theme.subText }]}>No Jummah times available</Text>
-            )}
-          </View>
 
-          <View style={styles.ctaContainer}>
-            <View style={[styles.ctaMainBlock, { backgroundColor: theme.card }]}>
-              <Text style={[styles.ctaSubtitle, { color: theme.subText }]}>Know this place? Help the community by filling in missing info.</Text>
-              <TouchableOpacity style={[styles.ctaButton, { backgroundColor: theme.primary }]} onPress={handleAnswerQuestions} activeOpacity={0.8}>
-                <Text style={styles.ctaButtonText}>Answer quick questions</Text>
-              </TouchableOpacity>
-            </View>
-            
-            <TouchableOpacity onPress={handleSuggestEdit} style={styles.secondaryCtaBtn} activeOpacity={0.6}>
-              <Text style={[styles.secondaryCtaText, { color: theme.subText }]}>Spot an error? Suggest an edit.</Text>
-            </TouchableOpacity>
-          </View>
+                <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
+                   <Ionicons name="accessibility-outline" size={24} color={theme.text} style={styles.amenityIcon} />
+                  <View style={styles.amenityTextContainer}>
+                    <Text style={[styles.amenityLabel, { color: theme.text }]}>Wheelchair Accessible</Text>
+                    {renderTrustScore('wheelchair', getFieldValue('wheelchair'))}
+                  </View>
+                </View>
+
+                <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
+                    <MaterialCommunityIcons name="water-outline" size={24} color={theme.text} style={styles.amenityIcon} />
+                  <View style={styles.amenityTextContainer}>
+                    <Text style={[styles.amenityLabel, { color: theme.text }]}>Wudu Facilities</Text>
+                    {renderTrustScore('wudu', getFieldValue('wudu'))}
+                  </View>
+                </View>
+              </View>
+
+              <View style={[styles.section, { backgroundColor: theme.card }]}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>Jummah Times</Text>
+                {crowdsourcedData?.jummahTimes?.length > 0 ? (
+                  crowdsourcedData.jummahTimes.map((time, idx) => (
+                    <View key={idx} style={[styles.timeRow, { borderBottomColor: theme.border }]}>
+                      <MaterialCommunityIcons name="mosque" size={20} color={theme.text} style={styles.timeIcon} />
+                      <Text style={[styles.timeText, { color: theme.text }]}>{time}</Text>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={[styles.noDataText, { color: theme.subText }]}>No Jummah times available</Text>
+                )}
+              </View>
+
+              <View style={styles.ctaContainer}>
+                <View style={[styles.ctaMainBlock, { backgroundColor: theme.card }]}>
+                  <Text style={[styles.ctaSubtitle, { color: theme.subText }]}>Know this place? Help the community by filling in missing info.</Text>
+                  <TouchableOpacity style={[styles.ctaButton, { backgroundColor: theme.primary }]} onPress={handleAnswerQuestions} activeOpacity={0.8}>
+                    <Text style={styles.ctaButtonText}>Answer quick questions</Text>
+                  </TouchableOpacity>
+                </View>
+                
+                <TouchableOpacity onPress={handleSuggestEdit} style={styles.secondaryCtaBtn} activeOpacity={0.6}>
+                  <Text style={[styles.secondaryCtaText, { color: theme.subText }]}>Spot an error? Suggest an edit.</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </ScrollView>
       </View>
       
-      <LoginModal 
-        visible={showLoginModal} 
-        onClose={() => setShowLoginModal(false)} 
-      />
+      {!isFood && (
+        <>
+          <LoginModal 
+            visible={showLoginModal} 
+            onClose={() => setShowLoginModal(false)} 
+          />
 
-      <ContributionFlowModal 
-        visible={showContributionFlow}
-        onClose={() => setShowContributionFlow(false)}
-        mosque={mosque}
-      />
+          <ContributionFlowModal 
+            visible={showContributionFlow}
+            onClose={() => setShowContributionFlow(false)}
+            mosque={mosque}
+          />
 
-      <SuggestEditModal
-        visible={showEditForm}
-        onClose={() => setShowEditForm(false)}
-        mosque={mosque}
-        initialData={crowdsourcedData}
-      />
+          <SuggestEditModal
+            visible={showEditForm}
+            onClose={() => setShowEditForm(false)}
+            mosque={mosque}
+            initialData={crowdsourcedData}
+          />
+        </>
+      )}
     </Modal>
   );
 };
@@ -440,6 +467,20 @@ const styles = StyleSheet.create({
     fontFamily: 'Unbounded-Bold',
     color: '#0f172a',
     flex: 1,
+  },
+  cuisineOverviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+  },
+  cuisineOverviewLabel: {
+    fontSize: 13,
+    fontFamily: 'Syne-Bold',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   closeBtn: {
     width: 32,

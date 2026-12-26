@@ -6,6 +6,11 @@ const CHAPTER_COUNT = 114;
 const TOTAL_AYAH_COUNT = 6236;
 const VERSES_PER_PAGE = 300;
 const ATTRIBUTION = 'Quran data provided by Quran Foundation';
+const PUBLIC_API_BASE_URL = 'https://api.quran.com/api/v4';
+const PUBLIC_ENDPOINT_MAP = {
+  translations: 'resources/translations',
+  reciters: 'resources/recitations',
+};
 
 export class QuranServiceError extends Error {
   constructor(message, code = 'QURAN_SERVICE_ERROR') {
@@ -72,7 +77,7 @@ const validateVerseList = (payload, chapterNumber, expectedCount) => (
 const getProxyBaseUrl = () => {
   const configured = process.env.EXPO_PUBLIC_QURAN_PROXY_URL?.trim();
   if (!configured) {
-    throw new QuranServiceError('Quran proxy is not configured.', 'PROXY_NOT_CONFIGURED');
+    return null;
   }
   let url;
   try {
@@ -92,7 +97,11 @@ const requestJson = async (path, query = {}) => {
     if (value !== undefined && value !== null && value !== '') queryString.set(key, String(value));
   });
   const encodedQuery = queryString.toString();
-  const url = `${getProxyBaseUrl()}/api/quran/${path}${encodedQuery ? `?${encodedQuery}` : ''}`;
+  const proxyBaseUrl = getProxyBaseUrl();
+  const targetUrl = proxyBaseUrl
+    ? `${proxyBaseUrl}/api/quran/${path}`
+    : `${PUBLIC_API_BASE_URL}/${PUBLIC_ENDPOINT_MAP[path] || path}`;
+  const url = `${targetUrl}${encodedQuery ? `?${encodedQuery}` : ''}`;
   const response = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!response.ok) {
     throw new QuranServiceError(`Quran proxy request failed (${response.status}).`, 'UPSTREAM_REQUEST_FAILED');
@@ -155,7 +164,11 @@ export const fetchSurahVerses = async (chapterNumber, {
       if (!Array.isArray(payload?.verses)) {
         throw new QuranServiceError('Quran Foundation returned an invalid verse response.', 'INVALID_RESPONSE');
       }
-      verses.push(...payload.verses);
+      verses.push(...payload.verses.map((verse) => (
+        isRecord(verse) && verse.chapter_id == null
+          ? { ...verse, chapter_id: chapterNumber }
+          : verse
+      )));
       totalPages = Number.isInteger(payload.pagination?.total_pages)
         ? payload.pagination.total_pages
         : 1;

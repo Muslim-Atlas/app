@@ -19,19 +19,21 @@ import {
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 const MAX_RESULT_COUNT = 20;
 const PLACES_FIELD_MASK =
-  'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount';
+  'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.primaryType,places.primaryTypeDisplayName,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount';
 
 export const MosqueProvider = ({ children }) => {
   const [userLocation, setUserLocation] = useState(null);
   const [userLocationName, setUserLocationName] = useState('Current Location');
   const [searchOrigin, setSearchOriginState] = useState(null);
   const [customSearchLocationName, setCustomSearchLocationName] = useState(null);
+  const [searchLocationType, setSearchLocationType] = useState('area');
   const searchLocationName = customSearchLocationName || userLocationName;
 
   const setSearchOrigin = useCallback((origin) => {
     setSearchOriginState(origin);
     if (origin === null) {
       setCustomSearchLocationName(null);
+      setSearchLocationType('area');
     }
   }, []);
   const [mosques, setMosques] = useState([]);
@@ -547,11 +549,12 @@ export const MosqueProvider = ({ children }) => {
       const res = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
         headers: {
           'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
-          'X-Goog-FieldMask': 'location',
+          'X-Goog-FieldMask': 'location,types',
         }
       });
       const data = await res.json();
-      return data.location; // { latitude, longitude }
+      if (!data.location) return null;
+      return { ...data.location, types: data.types || [] }; // { latitude, longitude, types }
     } catch (err) {
       console.error('geocodePlace error:', err);
       return null;
@@ -948,6 +951,7 @@ export const MosqueProvider = ({ children }) => {
     userLocationName,
     searchOrigin, setSearchOrigin,
     searchLocationName, setSearchLocationName: setCustomSearchLocationName,
+    searchLocationType, setSearchLocationType,
     mosques, setMosques, 
     halalFood, setHalalFood,
     isLoading: isLocationLoading, // backward-compat alias
@@ -960,7 +964,7 @@ export const MosqueProvider = ({ children }) => {
     fetchPlaceFromFirebase, getCrowdsourcedData,
     searchHalalFood,
   }), [
-    userLocation, userLocationName, searchOrigin, setSearchOrigin, searchLocationName,
+    userLocation, userLocationName, searchOrigin, setSearchOrigin, searchLocationName, searchLocationType,
     mosques, halalFood, isLocationLoading, isPlacesLoading,
     isRefreshing, error, firebaseData,
     searchArea, forceRefreshData,
