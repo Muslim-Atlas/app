@@ -67,22 +67,23 @@ half4 main(float2 fragCoord) {
   float radialSheen = clamp(1.0 - abs(nx) * 0.50, 0.0, 1.0);
 
   // Subtle chromatic dispersion along the convex glass meniscus
-  float prism = rimBand * (1.0 - sharpRim) * mix(0.18, 0.12, uIsDark);
+  float prism = rimBand * (1.0 - sharpRim) * mix(0.14, 0.10, uIsDark);
   float3 chromatic = float3(
-    prism * (0.90 + 0.14 * nx),
-    prism * 0.96,
-    prism * (0.90 - 0.14 * nx)
+    prism * (0.95 + 0.12 * nx),
+    prism * 1.0,
+    prism * (0.95 - 0.12 * nx)
   );
 
-  float3 highlightColor = mix(float3(1.0, 1.0, 1.0), float3(0.86, 0.98, 0.94), uIsDark);
-  float topLip = sharpRim * topLight * mix(0.82, 0.48, uIsDark);
-  float innerLens = rimBand * (topLight * 0.28 + bottomBounce * 0.18) * radialSheen;
-  float bodyGlaze = (1.0 - ny * 0.45) * mix(0.12, 0.06, uIsDark);
+  // Pure luminous white in light mode, soft emerald-white tint in dark mode (premultiplied ONCE)
+  float3 highlightColor = mix(float3(1.0, 1.0, 1.0), float3(0.88, 0.99, 0.95), uIsDark);
+  float topLip = sharpRim * topLight * mix(0.55, 0.35, uIsDark);
+  float innerLens = rimBand * (topLight * 0.16 + bottomBounce * 0.12) * radialSheen;
+  float bodyGlaze = (1.0 - ny * 0.35) * mix(0.08, 0.04, uIsDark);
 
-  float3 col = highlightColor * (topLip + innerLens + bodyGlaze) + chromatic;
-  float alpha = clamp(topLip + innerLens + bodyGlaze + prism * 0.65, 0.0, 0.88);
+  float alpha = clamp(topLip + innerLens + bodyGlaze, 0.0, 0.62);
+  float3 premulCol = highlightColor * alpha + chromatic * 0.35;
 
-  return half4(col * alpha, alpha);
+  return half4(premulCol, clamp(alpha + prism * 0.22, 0.0, 0.68));
 }
 `;
 
@@ -167,10 +168,10 @@ export default function LiquidGlassSurface({
   };
 
   const surfaceColors = {
-    border: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.78)',
+    border: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(255, 255, 255, 0.82)',
     highlight: isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.95)',
-    tint: isDark ? 'rgba(18, 38, 28, 0.72)' : 'rgba(255, 255, 255, 0.68)',
-    blurTint: isDark ? 'rgba(18, 38, 28, 0.36)' : 'rgba(255, 255, 255, 0.28)',
+    tint: isDark ? 'rgba(18, 38, 28, 0.72)' : 'rgba(255, 255, 255, 0.72)',
+    blurTint: isDark ? 'rgba(18, 38, 28, 0.22)' : 'rgba(255, 255, 255, 0.16)',
     solid: theme.card,
   };
 
@@ -229,7 +230,7 @@ export default function LiquidGlassSurface({
 
   const blurModule = getBlurModule();
   const skiaRuntime = getSkiaLiquidGlassRuntime();
-  const resolvedIntensity = intensity ?? (isDark ? 60 : 75);
+  const resolvedIntensity = intensity ?? (isDark ? 38 : 42);
 
   if (blurModule?.BlurView) {
     const NativeBlurView = blurModule.BlurView;

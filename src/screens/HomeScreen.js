@@ -958,7 +958,7 @@ export default function HomeScreen({ navigation }) {
 
 
         
-        <View style={{ height: 40 }} />
+        <View style={{ height: 112 }} />
       </ScrollView>
     </SafeAreaView>
   );
