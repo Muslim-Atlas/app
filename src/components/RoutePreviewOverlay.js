@@ -10,6 +10,7 @@ import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { MosqueContext } from '../context/MosqueContext';
 import { formatDuration } from '../utils/formatDuration';
+import { getCuisineCategory } from '../utils/cuisineHelper';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 
@@ -268,6 +269,21 @@ export default function RoutePreviewOverlay({
               <Text style={styles.originLabel} numberOfLines={1}>
                 <MaterialCommunityIcons name={activeCategory === 'food' ? 'silverware-fork-knife' : 'mosque'} size={18} color={theme.text} /> {mosque.displayName?.text || mosque.name}
               </Text>
+              {activeCategory === 'food' && (
+                <Text
+                  testID="route-cuisine-label"
+                  style={[
+                    styles.cuisineLabel,
+                    {
+                      color: theme.mode === 'dark' ? '#FED7AA' : '#9A3412',
+                      backgroundColor: theme.mode === 'dark' ? 'rgba(234,88,12,0.22)' : '#FFEDD5',
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {getCuisineCategory(mosque)}
+                </Text>
+              )}
             </View>
           </View>
         </View>
@@ -553,6 +569,15 @@ const styles = StyleSheet.create({
   dotBlue: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#0E8953', flexShrink: 0 },
   dotGreen: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#2e7d32', flexShrink: 0 },
   originLabel: { flex: 1, fontSize: 14, color: '#222', fontFamily: 'Syne-Regular' },
+  cuisineLabel: {
+    fontSize: 10,
+    fontFamily: 'Syne-Bold',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+    maxWidth: 110,
+  },
   editChip: { backgroundColor: '#EAF5EB', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   editChipText: { fontSize: 12, fontFamily: 'Unbounded-Bold', color: '#0E6B4E' },
   routeConnector: { width: 2, height: 10, backgroundColor: '#ddd', marginLeft: 4, marginVertical: 1 },

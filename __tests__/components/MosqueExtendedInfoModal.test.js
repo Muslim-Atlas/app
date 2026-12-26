@@ -136,6 +136,42 @@ describe('MosqueExtendedInfoModal Opening Hours', () => {
     expect(getByText('Opening hours not available')).toBeTruthy();
     expect(queryByText('View full weekly schedule')).toBeNull();
   });
+
+  it('renders CuisineBadge in food mode and omits it in mosque mode (MA-28)', async () => {
+    const foodPlace = {
+      id: 'food-123',
+      displayName: { text: 'Efes Restaurant' },
+      types: ['turkish_restaurant', 'restaurant'],
+    };
+
+    const { getByTestId, getByText, queryByTestId, rerender } = renderModal({
+      mosque: foodPlace,
+      activeCategory: 'food',
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('cuisine-badge')).toBeTruthy();
+      expect(getByText('Turkish')).toBeTruthy();
+    });
+
+    rerender(
+      <AuthProvider>
+        <ThemeProvider>
+          <MosqueContext.Provider value={mockMosqueContext}>
+            <MosqueExtendedInfoModal
+              visible={true}
+              onClose={jest.fn()}
+              mosque={BASE_MOSQUE}
+              activeCategory="mosque"
+              crowdsourcedData={null}
+            />
+          </MosqueContext.Provider>
+        </ThemeProvider>
+      </AuthProvider>
+    );
+
+    expect(queryByTestId('cuisine-badge')).toBeNull();
+  });
 });
 
 describe('MosqueExtendedInfoModal category branching (MA-26)', () => {

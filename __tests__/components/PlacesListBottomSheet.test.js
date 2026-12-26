@@ -222,5 +222,39 @@ describe('PlacesListBottomSheet (MA-17)', () => {
     expect(getByText('2 mosques')).toBeTruthy();
     expect(getByText('East London Mosque')).toBeTruthy();
   });
+
+  it('renders CuisineBadge for halal food cards and omits it for mosques (MA-28)', () => {
+    const foodWithCuisine = [
+      {
+        id: 'f1',
+        displayName: { text: 'Tayyabs' },
+        formattedAddress: '83-89 Fieldgate St, London',
+        rating: 4.6,
+        distMeters: 400,
+        primaryTypeDisplayName: { text: 'Pakistani Restaurant' },
+      },
+    ];
+
+    const { getByTestId, getByText, queryByTestId, rerender } = render(
+      <PlacesListBottomSheet
+        places={foodWithCuisine}
+        activeCategory="food"
+        onSelectPlace={jest.fn()}
+      />
+    );
+
+    expect(getByTestId('cuisine-badge')).toBeTruthy();
+    expect(getByText('Pakistani')).toBeTruthy();
+
+    rerender(
+      <PlacesListBottomSheet
+        places={SAMPLE_MOSQUES}
+        activeCategory="mosque"
+        onSelectPlace={jest.fn()}
+      />
+    );
+
+    expect(queryByTestId('cuisine-badge')).toBeNull();
+  });
 });
 
