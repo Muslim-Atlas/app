@@ -22,6 +22,7 @@ import {
   getPlaceCoords,
   computeDiscoveryCameraFit,
 } from '../utils/discoveryRadius';
+import { getLocationType } from '../utils/locationPreposition';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 const MAX_RADIUS_METERS = MAX_DISCOVERY_RADIUS_METERS;
@@ -90,6 +91,7 @@ export default function MapScreen({ route, navigation }) {
     userLocation: location, mosques, halalFood, isLoading: loading, isPlacesLoading, error, 
     searchArea,
     searchOrigin, setSearchOrigin, searchLocationName, setSearchLocationName,
+    searchLocationType, setSearchLocationType,
     fetchSingleMosque, geocodePlace,
     isRefreshing, forceRefreshData, searchHalalFood
   } = React.useContext(MosqueContext);
@@ -208,7 +210,33 @@ export default function MapScreen({ route, navigation }) {
     : Mapbox.StyleURL.Street;
 
   // ── Search Handlers ──
-  const handleSelectLocation = async ({ placeId, text, isMosque }) => {
+  const handleSelectCurrentLocation = useCallback(async () => {
+    setSearchModalVisible(false);
+    setSearchOrigin(null);
+    setFollowUser(true);
+    setShowSearchButton(false);
+    setSelectedMosque(null);
+    bottomSheetRef.current?.close();
+
+    if (location?.coords) {
+      setTimeout(() => {
+        cameraRef.current?.setCamera({
+          centerCoordinate: [location.coords.longitude, location.coords.latitude],
+          zoomLevel: 13,
+          animationDuration: 1000,
+        });
+      }, 400);
+
+      lastFetchedLocation.current = { lat: location.coords.latitude, lng: location.coords.longitude };
+      if (activeCategory === 'food') {
+        await searchHalalFood(location.coords.latitude, location.coords.longitude, location, 20, true);
+      } else {
+        await searchArea(location.coords.latitude, location.coords.longitude, MAX_RADIUS_METERS, location, 20, true);
+      }
+    }
+  }, [setSearchOrigin, location, activeCategory, searchArea, searchHalalFood]);
+
+  const handleSelectLocation = async ({ placeId, text, isMosque, types }) => {
     setSearchModalVisible(false);
 
     if (isMosque) {
@@ -217,6 +245,7 @@ export default function MapScreen({ route, navigation }) {
         const newOrigin = { coords: { latitude: mosque.location.latitude, longitude: mosque.location.longitude } };
         setSearchOrigin(newOrigin);
         setSearchLocationName(text);
+        setSearchLocationType(getLocationType(types?.length ? types : ['mosque']));
         setFollowUser(false);
         
         setTimeout(() => {
@@ -230,8 +259,10 @@ export default function MapScreen({ route, navigation }) {
       const loc = await geocodePlace(placeId);
       if (loc) {
         const newOrigin = { coords: { latitude: loc.latitude, longitude: loc.longitude } };
+        const resolvedTypes = loc.types?.length ? loc.types : types;
         setSearchOrigin(newOrigin);
         setSearchLocationName(text);
+        setSearchLocationType(getLocationType(resolvedTypes));
         setFollowUser(false);
         setShowSearchButton(false);
         
@@ -924,43 +955,111 @@ export default function MapScreen({ route, navigation }) {
       <LocationSearchModal 
         visible={searchModalVisible} 
         onClose={() => setSearchModalVisible(false)} 
-        onSelect={handleSelectLocation} 
+        onSelect={handleSelectLocation}
+        onSelectCurrentLocation={handleSelectCurrentLocation}
       />
 
-      {/* ── Top Controls: Location Search Pill & Category Toggle ── */}
+      {/* ── Header Style A (Unbounded Editorial Sticker) + Top-Right Liquid Glass Toggle ── */}
       {!isNavigating && !isPreviewingRoute && (
-        <View style={[styles.topControlsContainer, { top: insets.top + 16 }]} pointerEvents="box-none">
-          {/* Location Search Pill with Liquid Glass styling */}
-          <TouchableOpacity 
+        <View
+          style={[
+            styles.mapHeader,
+            {
+              backgroundColor: theme.background,
+              borderBottomColor: theme.border,
+            },
+          ]}
+          testID="map-header"
+        >
+          <View style={styles.mapHeaderContent}>
+            <View style={styles.mapHeaderTitleRow}>
+              <Text
+                style={[
+                  styles.mapHeaderCategoryText,
+                  { color: activeCategory === 'food' ? (theme.mode === 'dark' ? '#FB923C' : '#9A3412') : (theme.mode === 'dark' ? '#34D399' : '#0B2E20') },
+                ]}
+                numberOfLines={1}
+              >
+                {activeCategory === 'food' ? 'Halal Food' : 'Mosques'}
+              </Text>
+              <View
+                style={[
+                  styles.prepStamp,
+                  {
+                    backgroundColor: activeCategory === 'food' ? '#EA580C' : '#0E6B4E',
+                    borderColor: activeCategory === 'food' ? '#9A3412' : '#0B2E20',
+                  },
+                ]}
+                testID="map-header-prep-stamp"
+              >
+                <Text style={styles.prepStampText}>
+                  {searchLocationType === 'poi' ? 'near' : 'in'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.mapHeaderStickerRow}>
+              <View
+                style={[
+                  styles.headerStickerShadow,
+                  {
+                    backgroundColor: activeCategory === 'food' ? '#EA580C' : '#0E6B4E',
+                  },
+                ]}
+              >
+                <TouchableOpacity
+                  style={[
+                    styles.headerStickerBtn,
+                    {
+                      backgroundColor: theme.mode === 'dark' ? '#1E293B' : '#FFFFFF',
+                      borderColor: activeCategory === 'food' ? '#9A3412' : '#0B2E20',
+                    },
+                  ]}
+                  onPress={() => setSearchModalVisible(true)}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Change location, currently ${searchLocationName}`}
+                  testID="map-header-location-btn"
+                >
+                  <View
+                    style={[
+                      styles.stickerDot,
+                      { backgroundColor: activeCategory === 'food' ? '#EA580C' : '#059669' },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.headerStickerText,
+                      { color: theme.mode === 'dark' ? '#F4FAF5' : '#0B2E20' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {searchLocationName}
+                  </Text>
+                  <Ionicons
+                    name="chevron-down"
+                    size={16}
+                    color={theme.mode === 'dark' ? '#F4FAF5' : '#0B2E20'}
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+
+          {/* Exact Liquid Glass Category Toggle (Top-Right) */}
+          <View
             style={[
-              styles.searchPill, 
-              { 
+              styles.categoryTogglePill,
+              {
                 backgroundColor: theme.mode === 'dark' ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.88)',
                 borderColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.15)' : 'rgba(255, 255, 255, 0.65)',
                 borderWidth: 1,
-              }
-            ]} 
-            onPress={() => setSearchModalVisible(true)}
-            activeOpacity={0.8}
+              },
+            ]}
+            testID="top-category-toggle"
           >
-            <Ionicons name='location-sharp' size={16} color={theme.primary} style={styles.searchPillIcon} />
-            <Text style={[styles.searchPillText, { color: theme.text }]} numberOfLines={1}>
-               {searchLocationName}
-            </Text>
-            <Text style={[styles.searchPillChevron, { color: theme.subText }]}>⌄</Text>
-          </TouchableOpacity>
-
-          {/* Category Toggle with Liquid Glass styling */}
-          <View style={[
-            styles.categoryTogglePill, 
-            { 
-              backgroundColor: theme.mode === 'dark' ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.88)',
-              borderColor: theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.15)' : 'rgba(255, 255, 255, 0.65)',
-              borderWidth: 1,
-            }
-          ]}>
             <TouchableOpacity
-              style={[styles.categoryToggleSegment, activeCategory === 'mosque' && [styles.toggleSegmentActive, { backgroundColor: theme.tint }]]}
+              style={[styles.categoryToggleSegment, activeCategory === 'mosque' && [styles.toggleSegmentActive, { backgroundColor: '#059669' }]]}
               onPress={() => {
                 pendingSheetOpenRef.current = false;
                 setActiveCategory('mosque');
@@ -968,10 +1067,13 @@ export default function MapScreen({ route, navigation }) {
                 bottomSheetRef.current?.close();
               }}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Mosques"
+              testID="category-toggle-mosque"
             >
-              <MaterialCommunityIcons name='mosque' size={20} color={activeCategory === 'mosque' ? '#fff' : theme.text} style={[styles.toggleSegmentIcon, activeCategory === 'mosque' && styles.toggleSegmentIconActive]} />
+              <MaterialCommunityIcons name="mosque" size={20} color={activeCategory === 'mosque' ? '#fff' : theme.text} style={[styles.toggleSegmentIcon, activeCategory === 'mosque' && styles.toggleSegmentIconActive]} />
             </TouchableOpacity>
-            
+
             <TouchableOpacity
               style={[styles.categoryToggleSegment, activeCategory === 'food' && [styles.toggleSegmentActive, { backgroundColor: '#EA580C' }]]}
               onPress={() => {
@@ -981,8 +1083,11 @@ export default function MapScreen({ route, navigation }) {
                 bottomSheetRef.current?.close();
               }}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Halal Food"
+              testID="category-toggle-food"
             >
-              <MaterialCommunityIcons name='silverware-fork-knife' size={20} color={activeCategory === 'food' ? '#fff' : theme.text} style={[styles.toggleSegmentIcon, activeCategory === 'food' && styles.toggleSegmentIconActive]} />
+              <MaterialCommunityIcons name="silverware-fork-knife" size={20} color={activeCategory === 'food' ? '#fff' : theme.text} style={[styles.toggleSegmentIcon, activeCategory === 'food' && styles.toggleSegmentIconActive]} />
             </TouchableOpacity>
           </View>
         </View>
@@ -1251,48 +1356,84 @@ const styles = StyleSheet.create({
   errorMessage: { fontSize: 16, color: '#d32f2f', textAlign: 'center', paddingHorizontal: 20, lineHeight: 22 },
   suspenseTitle: { marginTop: 20, fontSize: 20, fontFamily: 'Unbounded-Bold', color: '#111' },
 
-  // Top Controls Container
-  topControlsContainer: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
+  // Header Style A (Unbounded Editorial Sticker)
+  mapHeader: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
     zIndex: 100,
+    elevation: 4,
   },
-  
-  // Location Search Pill
-  searchPill: {
-    flex: 1, // take remaining space
+  mapHeaderContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  mapHeaderTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  mapHeaderCategoryText: {
+    fontSize: 18,
+    fontFamily: 'Unbounded-Bold',
+    letterSpacing: -0.7,
+    lineHeight: 20,
+  },
+  prepStamp: {
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    transform: [{ rotate: '-5deg' }],
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    height: 48,
-    borderRadius: 24,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
   },
-  searchPillIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  searchPillText: {
-    fontSize: 15,
+  prepStampText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontFamily: 'Syne-Bold',
-    color: '#0F172A',
-    flexShrink: 1,
+    lineHeight: 14,
   },
-  searchPillChevron: {
-    fontSize: 16,
-    color: '#64748B',
-    marginLeft: 6,
-    marginTop: -4,
+  mapHeaderStickerRow: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerStickerShadow: {
+    borderRadius: 12,
+    paddingBottom: 3,
+    paddingRight: 3,
+    maxWidth: '100%',
+    transform: [{ rotate: '-1.4deg' }],
+  },
+  headerStickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 2,
+    maxWidth: '100%',
+  },
+  stickerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
+  headerStickerText: {
+    fontSize: 14,
+    fontFamily: 'Unbounded-Bold',
+    letterSpacing: -0.4,
+    flexShrink: 1,
   },
 
   // "Search this area" floating button — top uses insets so it clears the notch
@@ -1334,7 +1475,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   categoryToggleSegment: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 20,
