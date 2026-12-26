@@ -31,7 +31,6 @@ const MosqueExtendedInfoModal = ({
   crowdsourcedData,
   openingHours,
   deepLoading = false,
-  activeCategory = 'mosque',
 }) => {
   const isFood = activeCategory === 'food';
   const insets = useSafeAreaInsets();

@@ -521,7 +521,6 @@ const MosqueDetailSheet = React.forwardRef(
           crowdsourcedData={crowdsourcedData}
           openingHours={details?.regularOpeningHours || mosque?.regularOpeningHours}
           deepLoading={deepLoading}
-          activeCategory={activeCategory}
         />
       </BottomSheet>
     );
