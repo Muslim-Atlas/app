@@ -1,20 +1,35 @@
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SettingsScreen from '../../src/components/SettingsScreen';
 import { PrayerSettingsProvider } from '../../src/context/PrayerSettingsContext';
 import { ThemeProvider } from '../../src/context/ThemeContext';
 import { AuthProvider } from '../../src/context/AuthContext';
 import { PreferencesProvider } from '../../src/context/PreferencesContext';
+import { MosqueContext } from '../../src/context/MosqueContext';
+import { calculatePrayerTimes } from '../../src/utils/prayerEngine';
+
+jest.mock('../../src/utils/prayerEngine', () => ({
+  calculatePrayerTimes: jest.fn((_latitude, _longitude, _date, options = {}) => ({
+    Fajr: `05:${String(12 + (options.prayerOffsets?.Fajr || 0)).padStart(2, '0')}`,
+    Sunrise: '06:30',
+    Dhuhr: '12:15',
+    Asr: '15:45',
+    Maghrib: '18:20',
+    Isha: '19:40',
+  })),
+}));
 
 // Wrap with all required app contexts
-const renderSettings = () => {
+const renderSettings = (userLocation = { coords: { latitude: 51.5, longitude: -0.1 } }) => {
   return render(
     <AuthProvider>
       <ThemeProvider>
         <PrayerSettingsProvider>
           <PreferencesProvider>
-            <SettingsScreen />
+            <MosqueContext.Provider value={{ userLocation }}>
+              <SettingsScreen />
+            </MosqueContext.Provider>
           </PreferencesProvider>
         </PrayerSettingsProvider>
       </ThemeProvider>
@@ -44,6 +59,150 @@ describe('SettingsScreen Component Tests', () => {
       expect(getByText('Shadow length factor 2')).toBeTruthy();
       expect(getByText('High Latitude')).toBeTruthy();
     });
+  });
+
+  it('shows calculated prayer times in brackets in Manual Adjustments', async () => {
+    const { getByText } = renderSettings();
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getByText('Fajr (05:12)')).toBeTruthy();
+      expect(getByText('Sunrise (06:30)')).toBeTruthy();
+      expect(getByText('Isha (19:40)')).toBeTruthy();
+    });
+  });
+
+  it('reflects saved manual offsets in the displayed prayer times', async () => {
+    await AsyncStorage.setItem('@muslimatlas_prayer_offsets', JSON.stringify({ Fajr: 2 }));
+    const { getByText } = renderSettings();
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getByText('Fajr (05:14)')).toBeTruthy();
+    });
+  });
+
+  it('keeps prayer names unchanged when no location is available', async () => {
+    const { getByText, queryByText } = renderSettings(null);
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getByText('Fajr')).toBeTruthy();
+      expect(queryByText('Fajr (05:12)')).toBeNull();
+    });
+  });
+
+  it('does not throw and preserves base prayer labels when MosqueContext.Provider is missing', async () => {
+    const { getAllByText, getByText, queryByText } = render(
+      <AuthProvider>
+        <ThemeProvider>
+          <PrayerSettingsProvider>
+            <PreferencesProvider>
+              <SettingsScreen />
+            </PreferencesProvider>
+          </PrayerSettingsProvider>
+        </ThemeProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getAllByText('Fajr').length).toBeGreaterThan(0);
+      expect(getByText('Sunrise')).toBeTruthy();
+      expect(queryByText('Fajr (05:12)')).toBeNull();
+    });
+  });
+
+  it('falls back gracefully without calling calculatePrayerTimes for non-finite coordinates', async () => {
+    calculatePrayerTimes.mockClear();
+    const { getAllByText, getByText, queryByText } = renderSettings({
+      coords: { latitude: undefined, longitude: NaN },
+    });
+
+    await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+    fireEvent.press(getByText('Manual Adjustments'));
+
+    await waitFor(() => {
+      expect(getAllByText('Fajr').length).toBeGreaterThan(0);
+      expect(getByText('Sunrise')).toBeTruthy();
+      expect(queryByText('Fajr (05:12)')).toBeNull();
+    });
+    expect(calculatePrayerTimes).not.toHaveBeenCalled();
+  });
+
+  it('does not crash and retains base prayer labels when calculatePrayerTimes throws', async () => {
+    const defaultImpl = calculatePrayerTimes.getMockImplementation();
+    calculatePrayerTimes.mockImplementation(() => {
+      throw new Error('Calculation failure');
+    });
+
+    try {
+      const { getAllByText, getByText, queryByText } = renderSettings();
+
+      await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+      fireEvent.press(getByText('Manual Adjustments'));
+
+      await waitFor(() => {
+        expect(getAllByText('Fajr').length).toBeGreaterThan(0);
+        expect(getByText('Sunrise')).toBeTruthy();
+        expect(queryByText('Fajr (05:12)')).toBeNull();
+      });
+    } finally {
+      calculatePrayerTimes.mockImplementation(defaultImpl);
+    }
+  });
+
+  it('recalculates adjustedPrayerTimes on midnight rollover and clears timeout on unmount', async () => {
+    const defaultImpl = calculatePrayerTimes.getMockImplementation();
+    jest.useFakeTimers();
+    const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+    try {
+      jest.setSystemTime(new Date(2026, 11, 25, 23, 59, 50, 0));
+      calculatePrayerTimes.mockImplementation((_latitude, _longitude, date) => {
+        const day = date.getDate();
+        return {
+          Fajr: day === 26 ? '05:15' : '05:12',
+          Sunrise: '06:30',
+          Dhuhr: '12:15',
+          Asr: '15:45',
+          Maghrib: '18:20',
+          Isha: '19:40',
+        };
+      });
+
+      const { getByText, unmount } = renderSettings();
+
+      await waitFor(() => expect(getByText('Manual Adjustments')).toBeTruthy());
+      fireEvent.press(getByText('Manual Adjustments'));
+
+      await waitFor(() => {
+        expect(getByText('Fajr (05:12)')).toBeTruthy();
+      });
+
+      act(() => {
+        jest.advanceTimersByTime(11000);
+      });
+
+      await waitFor(() => {
+        expect(getByText('Fajr (05:15)')).toBeTruthy();
+      });
+
+      clearTimeoutSpy.mockClear();
+      unmount();
+      expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeoutSpy.mockRestore();
+      calculatePrayerTimes.mockImplementation(defaultImpl);
+      jest.useRealTimers();
+    }
   });
 
   it('allows toggling Hanafi Asr switch', async () => {
