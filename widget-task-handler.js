@@ -111,28 +111,29 @@ async function resolveTimesForWidget(lat, lng, options) {
  */
 function derivePrayerState(times, now) {
   const currentMs = now.getHours() * 60 + now.getMinutes();
-  const getMs = (timeString) => {
-    if (!timeString) return 0;
+  const parseTimeMs = (timeString) => {
+    if (!timeString || typeof timeString !== 'string') return null;
     const timeStr = timeString.split(' ')[0];
-    if (!timeStr || !timeStr.includes(':')) return 0;
+    if (!timeStr || !timeStr.includes(':')) return null;
     const [h, m] = timeStr.split(':').map(Number);
-    return (isNaN(h) || isNaN(m)) ? 0 : h * 60 + m;
+    return (Number.isNaN(h) || Number.isNaN(m)) ? null : h * 60 + m;
   };
 
   // Only the 5 obligatory prayers define the active prayer window (matching HomeScreen and Widget grid)
   const prayers = [
-    { name: 'Fajr', ms: getMs(times?.Fajr) },
-    { name: 'Dhuhr', ms: getMs(times?.Dhuhr) },
-    { name: 'Asr', ms: getMs(times?.Asr) },
-    { name: 'Maghrib', ms: getMs(times?.Maghrib) },
-    { name: 'Isha', ms: getMs(times?.Isha) },
-  ];
+    { name: 'Fajr', ms: parseTimeMs(times?.Fajr) },
+    { name: 'Dhuhr', ms: parseTimeMs(times?.Dhuhr) },
+    { name: 'Asr', ms: parseTimeMs(times?.Asr) },
+    { name: 'Maghrib', ms: parseTimeMs(times?.Maghrib) },
+    { name: 'Isha', ms: parseTimeMs(times?.Isha) },
+  ].filter(p => p.ms !== null);
 
-  const sunriseMs = getMs(times?.Sunrise);
+  const fajrMs = parseTimeMs(times?.Fajr);
+  const sunriseMs = parseTimeMs(times?.Sunrise);
 
   // Next prayer: if between Fajr and Sunrise, indicate Sunrise next; otherwise next of 5 prayers
   let nextPrayerName;
-  if (currentMs >= getMs(times?.Fajr) && currentMs < sunriseMs) {
+  if (fajrMs !== null && sunriseMs !== null && currentMs >= fajrMs && currentMs < sunriseMs) {
     nextPrayerName = 'Sunrise';
   } else {
     const nextPrayer = prayers.find(p => p.ms > currentMs);
@@ -141,7 +142,7 @@ function derivePrayerState(times, now) {
 
   let currentPrayer = [...prayers].reverse().find(p => currentMs >= p.ms);
   if (!currentPrayer) {
-    currentPrayer = prayers[prayers.length - 1]; // Isha if before Fajr
+    currentPrayer = prayers[prayers.length - 1] || { name: 'Isha' }; // Isha if before Fajr
   }
   const currentPrayerName = currentPrayer.name;
 
