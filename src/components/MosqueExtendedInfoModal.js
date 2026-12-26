@@ -19,6 +19,7 @@ import LoginModal from './LoginModal';
 import ContributionFlowModal from './ContributionFlowModal';
 import SuggestEditModal from './SuggestEditModal';
 import CuisineBadge from './CuisineBadge';
+import { getCuisineCategory } from '../utils/cuisineHelper';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { parseOpeningHours, getTodayOpeningHours } from '../utils/openingHours';
@@ -198,7 +199,7 @@ const MosqueExtendedInfoModal = ({
         </View>
 
         <ScrollView contentContainerStyle={styles.content}>
-          {activeCategory === 'food' && (
+          {activeCategory === 'food' && Boolean(getCuisineCategory(mosque)) && (
             <View
               style={[
                 styles.section,
