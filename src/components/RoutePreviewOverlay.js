@@ -11,6 +11,7 @@ import { usePreferences } from '../context/PreferencesContext';
 import { MosqueContext } from '../context/MosqueContext';
 import { formatDuration } from '../utils/formatDuration';
 import { getCuisineCategory } from '../utils/cuisineHelper';
+import { CUISINE_BADGE_COLORS } from './CuisineBadge';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 
@@ -275,8 +276,8 @@ export default function RoutePreviewOverlay({
                   style={[
                     styles.cuisineLabel,
                     {
-                      color: theme.mode === 'dark' ? '#FED7AA' : '#9A3412',
-                      backgroundColor: theme.mode === 'dark' ? 'rgba(234,88,12,0.22)' : '#FFEDD5',
+                      color: theme.mode === 'dark' ? CUISINE_BADGE_COLORS.darkText : CUISINE_BADGE_COLORS.lightText,
+                      backgroundColor: theme.mode === 'dark' ? CUISINE_BADGE_COLORS.darkBg : CUISINE_BADGE_COLORS.lightBg,
                     },
                   ]}
                   numberOfLines={1}

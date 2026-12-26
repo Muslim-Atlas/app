@@ -4,10 +4,12 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { getCuisineCategory } from '../utils/cuisineHelper';
 
-const LIGHT_BG = '#FFEDD5';
-const LIGHT_TEXT = '#9A3412';
-const DARK_BG = 'rgba(234,88,12,0.22)';
-const DARK_TEXT = '#FED7AA';
+export const CUISINE_BADGE_COLORS = {
+  lightBg: '#FFEDD5',
+  lightText: '#9A3412',
+  darkBg: 'rgba(234,88,12,0.22)',
+  darkText: '#FED7AA',
+};
 
 const CuisineBadge = React.memo(function CuisineBadge({
   place,
@@ -17,8 +19,8 @@ const CuisineBadge = React.memo(function CuisineBadge({
   const { theme } = useTheme();
   const isDark = theme?.mode === 'dark';
   const label = getCuisineCategory(place);
-  const backgroundColor = isDark ? DARK_BG : LIGHT_BG;
-  const color = isDark ? DARK_TEXT : LIGHT_TEXT;
+  const backgroundColor = isDark ? CUISINE_BADGE_COLORS.darkBg : CUISINE_BADGE_COLORS.lightBg;
+  const color = isDark ? CUISINE_BADGE_COLORS.darkText : CUISINE_BADGE_COLORS.lightText;
 
   return (
     <View
