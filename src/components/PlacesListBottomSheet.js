@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -15,7 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { formatDuration } from '../utils/formatDuration';
 
-const SNAP_POINTS = ['12%', '45%', '90%'];
+const SNAP_POINTS = ['12%', '45%', '100%'];
 
 function getPlacePhotoUrl(item) {
   const apiKey = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -110,6 +110,7 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
     onSelectPlace,
     onSearchWiderArea,
     initialIndex = 0,
+    topInset,
     onChange,
   },
   ref
@@ -117,6 +118,17 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const { formatDistance } = usePreferences();
+  const [sheetIndex, setSheetIndex] = useState(initialIndex);
+  const isFullyExpanded = sheetIndex === SNAP_POINTS.length - 1;
+  const resolvedTopInset = topInset !== undefined ? topInset : insets.top + 68;
+
+  const handleSheetChange = useCallback(
+    (index) => {
+      setSheetIndex(index);
+      onChange?.(index);
+    },
+    [onChange]
+  );
 
   const countLabel = useMemo(
     () => getPlaceCountLabel(places.length, activeCategory),
@@ -195,8 +207,15 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
   );
 
   const sheetBackgroundStyle = useMemo(
-    () => [styles.sheetBackground, { backgroundColor: theme.card }],
-    [theme.card]
+    () => [
+      styles.sheetBackground,
+      {
+        backgroundColor: theme.card,
+        borderTopLeftRadius: isFullyExpanded ? 0 : 24,
+        borderTopRightRadius: isFullyExpanded ? 0 : 24,
+      },
+    ],
+    [theme.card, isFullyExpanded]
   );
 
   const handleIndicatorStyle = useMemo(
@@ -214,8 +233,8 @@ const PlacesListBottomSheet = React.forwardRef(function PlacesListBottomSheet(
       ref={ref}
       index={initialIndex}
       snapPoints={SNAP_POINTS}
-      topInset={insets.top + 68}
-      onChange={onChange}
+      topInset={resolvedTopInset}
+      onChange={handleSheetChange}
       enablePanDownToClose={false}
       backgroundStyle={sheetBackgroundStyle}
       handleIndicatorStyle={handleIndicatorStyle}

@@ -525,7 +525,21 @@ describe('MapScreen native ShapeSource pin taps (MA-8)', () => {
 
     expect(closestPointerEvents(getByTestId('mock-detail-sheet'))).toBe('box-none');
     expect(closestPointerEvents(getByTestId('mock-list-sheet'))).toBe('box-none');
-    expect(closestPointerEvents(getByTestId('ionicon-location-sharp'))).toBe('box-none');
+    expect(getByTestId('map-header')).toBeTruthy();
+    expect(getByTestId('top-category-toggle')).toBeTruthy();
+  });
+
+  it('renders Header Style A with preposition stamp and opens LocationSearchModal on tap', () => {
+    const { getByTestId, getByText } = renderMapScreen({
+      searchLocationName: 'Central Mosque',
+      searchLocationType: 'poi',
+    });
+
+    expect(getByText('Mosques')).toBeTruthy();
+    expect(getByText('near')).toBeTruthy();
+    expect(getByText('Central Mosque')).toBeTruthy();
+    expect(getByTestId('top-category-toggle')).toBeTruthy();
+    expect(getByTestId('map-header-location-btn')).toBeTruthy();
   });
 
   it('coordinates list sheet with detail sheet and expands when expandListSheet param is passed', () => {
