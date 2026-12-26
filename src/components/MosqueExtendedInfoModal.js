@@ -29,7 +29,9 @@ const MosqueExtendedInfoModal = ({
   crowdsourcedData,
   openingHours,
   deepLoading = false,
+  activeCategory = 'mosque',
 }) => {
+  const isFood = activeCategory === 'food';
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const { user, isLoggedIn } = useAuth();
@@ -342,80 +344,88 @@ const MosqueExtendedInfoModal = ({
             ) : null}
           </View>
 
-          <View style={[styles.section, { backgroundColor: theme.card }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Amenities</Text>
-            
-            <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
-               <MaterialCommunityIcons name="human-male-female" size={24} color={theme.text} style={styles.amenityIcon} />
-              <View style={styles.amenityTextContainer}>
-                <Text style={[styles.amenityLabel, { color: theme.text }]}>Women's Section</Text>
-                {renderTrustScore('hasWomens', getFieldValue('hasWomens'))}
-              </View>
-            </View>
-
-            <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
-               <Ionicons name="accessibility-outline" size={24} color={theme.text} style={styles.amenityIcon} />
-              <View style={styles.amenityTextContainer}>
-                <Text style={[styles.amenityLabel, { color: theme.text }]}>Wheelchair Accessible</Text>
-                {renderTrustScore('wheelchair', getFieldValue('wheelchair'))}
-              </View>
-            </View>
-
-            <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
-                <MaterialCommunityIcons name="water-outline" size={24} color={theme.text} style={styles.amenityIcon} />
-              <View style={styles.amenityTextContainer}>
-                <Text style={[styles.amenityLabel, { color: theme.text }]}>Wudu Facilities</Text>
-                {renderTrustScore('wudu', getFieldValue('wudu'))}
-              </View>
-            </View>
-          </View>
-
-          <View style={[styles.section, { backgroundColor: theme.card }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Jummah Times</Text>
-            {crowdsourcedData?.jummahTimes?.length > 0 ? (
-              crowdsourcedData.jummahTimes.map((time, idx) => (
-                <View key={idx} style={[styles.timeRow, { borderBottomColor: theme.border }]}>
-                  <MaterialCommunityIcons name="mosque" size={20} color={theme.text} style={styles.timeIcon} />
-                  <Text style={[styles.timeText, { color: theme.text }]}>{time}</Text>
+          {!isFood && (
+            <>
+              <View style={[styles.section, { backgroundColor: theme.card }]}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>Amenities</Text>
+                
+                <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
+                   <MaterialCommunityIcons name="human-male-female" size={24} color={theme.text} style={styles.amenityIcon} />
+                  <View style={styles.amenityTextContainer}>
+                    <Text style={[styles.amenityLabel, { color: theme.text }]}>Women's Section</Text>
+                    {renderTrustScore('hasWomens', getFieldValue('hasWomens'))}
+                  </View>
                 </View>
-              ))
-            ) : (
-              <Text style={[styles.noDataText, { color: theme.subText }]}>No Jummah times available</Text>
-            )}
-          </View>
 
-          <View style={styles.ctaContainer}>
-            <View style={[styles.ctaMainBlock, { backgroundColor: theme.card }]}>
-              <Text style={[styles.ctaSubtitle, { color: theme.subText }]}>Know this place? Help the community by filling in missing info.</Text>
-              <TouchableOpacity style={[styles.ctaButton, { backgroundColor: theme.primary }]} onPress={handleAnswerQuestions} activeOpacity={0.8}>
-                <Text style={styles.ctaButtonText}>Answer quick questions</Text>
-              </TouchableOpacity>
-            </View>
-            
-            <TouchableOpacity onPress={handleSuggestEdit} style={styles.secondaryCtaBtn} activeOpacity={0.6}>
-              <Text style={[styles.secondaryCtaText, { color: theme.subText }]}>Spot an error? Suggest an edit.</Text>
-            </TouchableOpacity>
-          </View>
+                <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
+                   <Ionicons name="accessibility-outline" size={24} color={theme.text} style={styles.amenityIcon} />
+                  <View style={styles.amenityTextContainer}>
+                    <Text style={[styles.amenityLabel, { color: theme.text }]}>Wheelchair Accessible</Text>
+                    {renderTrustScore('wheelchair', getFieldValue('wheelchair'))}
+                  </View>
+                </View>
+
+                <View style={[styles.amenityRow, { borderBottomColor: theme.border }]}>
+                    <MaterialCommunityIcons name="water-outline" size={24} color={theme.text} style={styles.amenityIcon} />
+                  <View style={styles.amenityTextContainer}>
+                    <Text style={[styles.amenityLabel, { color: theme.text }]}>Wudu Facilities</Text>
+                    {renderTrustScore('wudu', getFieldValue('wudu'))}
+                  </View>
+                </View>
+              </View>
+
+              <View style={[styles.section, { backgroundColor: theme.card }]}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>Jummah Times</Text>
+                {crowdsourcedData?.jummahTimes?.length > 0 ? (
+                  crowdsourcedData.jummahTimes.map((time, idx) => (
+                    <View key={idx} style={[styles.timeRow, { borderBottomColor: theme.border }]}>
+                      <MaterialCommunityIcons name="mosque" size={20} color={theme.text} style={styles.timeIcon} />
+                      <Text style={[styles.timeText, { color: theme.text }]}>{time}</Text>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={[styles.noDataText, { color: theme.subText }]}>No Jummah times available</Text>
+                )}
+              </View>
+
+              <View style={styles.ctaContainer}>
+                <View style={[styles.ctaMainBlock, { backgroundColor: theme.card }]}>
+                  <Text style={[styles.ctaSubtitle, { color: theme.subText }]}>Know this place? Help the community by filling in missing info.</Text>
+                  <TouchableOpacity style={[styles.ctaButton, { backgroundColor: theme.primary }]} onPress={handleAnswerQuestions} activeOpacity={0.8}>
+                    <Text style={styles.ctaButtonText}>Answer quick questions</Text>
+                  </TouchableOpacity>
+                </View>
+                
+                <TouchableOpacity onPress={handleSuggestEdit} style={styles.secondaryCtaBtn} activeOpacity={0.6}>
+                  <Text style={[styles.secondaryCtaText, { color: theme.subText }]}>Spot an error? Suggest an edit.</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </ScrollView>
       </View>
       
-      <LoginModal 
-        visible={showLoginModal} 
-        onClose={() => setShowLoginModal(false)} 
-      />
+      {!isFood && (
+        <>
+          <LoginModal 
+            visible={showLoginModal} 
+            onClose={() => setShowLoginModal(false)} 
+          />
 
-      <ContributionFlowModal 
-        visible={showContributionFlow}
-        onClose={() => setShowContributionFlow(false)}
-        mosque={mosque}
-      />
+          <ContributionFlowModal 
+            visible={showContributionFlow}
+            onClose={() => setShowContributionFlow(false)}
+            mosque={mosque}
+          />
 
-      <SuggestEditModal
-        visible={showEditForm}
-        onClose={() => setShowEditForm(false)}
-        mosque={mosque}
-        initialData={crowdsourcedData}
-      />
+          <SuggestEditModal
+            visible={showEditForm}
+            onClose={() => setShowEditForm(false)}
+            mosque={mosque}
+            initialData={crowdsourcedData}
+          />
+        </>
+      )}
     </Modal>
   );
 };

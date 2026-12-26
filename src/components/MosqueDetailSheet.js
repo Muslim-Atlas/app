@@ -72,10 +72,10 @@ const MosqueDetailSheet = React.forwardRef(
     }, [mosque?.id, getCrowdsourcedData]);
 
     useEffect(() => {
-      if (mosque?.id) {
+      if (mosque?.id && activeCategory === 'mosque') {
         fetchPlaceFromFirebase(mosque.id);
       }
-    }, [mosque?.id, fetchPlaceFromFirebase]);
+    }, [mosque?.id, activeCategory, fetchPlaceFromFirebase]);
 
     // ── Computed values ──
     const distance = useMemo(() => {
@@ -131,11 +131,12 @@ const MosqueDetailSheet = React.forwardRef(
 
     const handleWebsite = useCallback(() => {
       if (!details?.websiteUri) {
-        Alert.alert('No Website', 'No website available for this mosque.');
+        const placeType = activeCategory === 'food' ? 'restaurant' : 'mosque';
+        Alert.alert('No Website', `No website available for this ${placeType}.`);
         return;
       }
       Linking.openURL(details.websiteUri);
-    }, [details]);
+    }, [details, activeCategory]);
 
 
 
@@ -514,6 +515,7 @@ const MosqueDetailSheet = React.forwardRef(
           crowdsourcedData={crowdsourcedData}
           openingHours={details?.regularOpeningHours || mosque?.regularOpeningHours}
           deepLoading={deepLoading}
+          activeCategory={activeCategory}
         />
       </BottomSheet>
     );

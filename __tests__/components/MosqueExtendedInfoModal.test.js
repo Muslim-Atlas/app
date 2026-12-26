@@ -137,3 +137,56 @@ describe('MosqueExtendedInfoModal Opening Hours', () => {
     expect(queryByText('View full weekly schedule')).toBeNull();
   });
 });
+
+describe('MosqueExtendedInfoModal category branching (MA-26)', () => {
+  const CROWDSOURCED = {
+    hasWomens: { value: true, confirmations: 3, voted_by: [] },
+    wheelchair: { value: true, confirmations: 2, voted_by: [] },
+    wudu: { value: true, confirmations: 4, voted_by: [] },
+    jummahTimes: ['1:00 PM', '2:00 PM'],
+  };
+
+  it('hides mosque amenities, Jummah times, voting, and contribution CTAs when activeCategory is food', async () => {
+    const { getByText, queryByText } = renderModal({
+      activeCategory: 'food',
+      mosque: { id: 'food-123', displayName: { text: 'Tayyabs' } },
+      crowdsourcedData: CROWDSOURCED,
+      openingHours: SAMPLE_OPENING_HOURS,
+      deepLoading: false,
+    });
+
+    await waitFor(() => {
+      expect(getByText('Opening Hours')).toBeTruthy();
+    });
+
+    expect(queryByText("Women's Section")).toBeNull();
+    expect(queryByText('Wheelchair Accessible')).toBeNull();
+    expect(queryByText('Wudu Facilities')).toBeNull();
+    expect(queryByText('Jummah Times')).toBeNull();
+    expect(queryByText(/Confirm/)).toBeNull();
+    expect(queryByText('Answer quick questions')).toBeNull();
+    expect(queryByText(/Suggest an edit/)).toBeNull();
+  });
+
+  it('renders mosque amenities, Jummah times, voting, and contribution CTAs when activeCategory is mosque', async () => {
+    const { getByText, getAllByText } = renderModal({
+      activeCategory: 'mosque',
+      crowdsourcedData: CROWDSOURCED,
+      openingHours: SAMPLE_OPENING_HOURS,
+      deepLoading: false,
+    });
+
+    await waitFor(() => {
+      expect(getByText('Opening Hours')).toBeTruthy();
+    });
+
+    expect(getByText("Women's Section")).toBeTruthy();
+    expect(getByText('Wheelchair Accessible')).toBeTruthy();
+    expect(getByText('Wudu Facilities')).toBeTruthy();
+    expect(getByText('Jummah Times')).toBeTruthy();
+    expect(getByText('1:00 PM')).toBeTruthy();
+    expect(getAllByText(/Confirm/).length).toBeGreaterThanOrEqual(1);
+    expect(getByText('Answer quick questions')).toBeTruthy();
+    expect(getByText(/Suggest an edit/)).toBeTruthy();
+  });
+});
