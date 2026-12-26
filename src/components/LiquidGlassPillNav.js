@@ -36,10 +36,8 @@ export default function LiquidGlassPillNav({ state, descriptors, navigation }) {
   );
 
   const activeRouteKey = state.routes[state.index]?.key;
-  const activeVisibleIndex = Math.max(
-    0,
-    visibleRoutes.findIndex((route) => route.key === activeRouteKey)
-  );
+  const activeRouteOptions = descriptors[activeRouteKey]?.options;
+  const activeVisibleIndex = visibleRoutes.findIndex((route) => route.key === activeRouteKey);
 
   const [trackWidth, setTrackWidth] = useState(0);
   const translateX = useRef(new Animated.Value(0)).current;
@@ -47,7 +45,7 @@ export default function LiquidGlassPillNav({ state, descriptors, navigation }) {
   const tabWidth = trackWidth > 0 ? trackWidth / tabCount : 0;
 
   useEffect(() => {
-    if (tabWidth <= 0) return;
+    if (tabWidth <= 0 || activeVisibleIndex < 0) return;
     Animated.spring(translateX, {
       toValue: activeVisibleIndex * tabWidth,
       useNativeDriver: true,
@@ -56,6 +54,10 @@ export default function LiquidGlassPillNav({ state, descriptors, navigation }) {
       mass: 0.9,
     }).start();
   }, [activeVisibleIndex, tabWidth, translateX]);
+
+  if (activeRouteOptions?.tabBarStyle?.display === 'none') {
+    return null;
+  }
 
   const handleLayout = (event) => {
     const width = event.nativeEvent.layout.width;
@@ -88,7 +90,7 @@ export default function LiquidGlassPillNav({ state, descriptors, navigation }) {
           onLayout={handleLayout}
           style={styles.tabRow}
         >
-          {tabWidth > 0 && (
+          {tabWidth > 0 && activeVisibleIndex >= 0 && (
             <Animated.View
               pointerEvents="none"
               testID="liquid-glass-active-pill"
