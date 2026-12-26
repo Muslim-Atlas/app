@@ -132,6 +132,8 @@ export default function MapScreen({ route, navigation }) {
   // ── Search Area State ──
   const [showSearchButton, setShowSearchButton] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(insets.top + 108);
+  const [isListFullyExpanded, setIsListFullyExpanded] = useState(false);
 
   // ── Prayer Logic State ──
   const [prayerTimes, setPrayerTimes] = useState(null);
@@ -962,11 +964,18 @@ export default function MapScreen({ route, navigation }) {
       {/* ── Header Style A (Unbounded Editorial Sticker) + Top-Right Liquid Glass Toggle ── */}
       {!isNavigating && !isPreviewingRoute && (
         <View
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            if (h > 0 && h !== headerHeight) {
+              setHeaderHeight(h);
+            }
+          }}
           style={[
             styles.mapHeader,
             {
               backgroundColor: theme.card,
               borderBottomColor: theme.border,
+              borderBottomWidth: isListFullyExpanded ? 0 : 1,
               paddingTop: Math.max(insets.top, 8),
               paddingBottom: 14,
             },
@@ -1311,6 +1320,8 @@ export default function MapScreen({ route, navigation }) {
             onSelectPlace={openPlaceSheet}
             onSearchWiderArea={handleSearchWiderArea}
             initialIndex={selectedMosque ? -1 : 0}
+            topInset={headerHeight}
+            onChange={(index) => setIsListFullyExpanded(index === 2)}
           />
         </View>
       )}
@@ -1365,7 +1376,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 20,
     paddingTop: 8,
     paddingBottom: 12,
     borderBottomWidth: 1,
