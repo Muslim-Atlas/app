@@ -121,49 +121,51 @@ export default function TasbihBeadTrack({
     onAdvanceRef.current?.();
   }, [shiftAnim]);
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          const primaryDelta = isVerticalRef.current
-            ? Math.abs(gestureState.dy)
-            : Math.abs(gestureState.dx);
-          const secondaryDelta = isVerticalRef.current
-            ? Math.abs(gestureState.dx)
-            : Math.abs(gestureState.dy);
-          return primaryDelta > 8 && primaryDelta >= secondaryDelta;
-        },
-        onPanResponderMove: (_, gestureState) => {
-          const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
-          const clamped = Math.max(-36, Math.min(36, delta));
-          shiftAnim.setValue(clamped);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
-          const velocity = isVerticalRef.current ? gestureState.vy : gestureState.vx;
-          if (Math.abs(delta) >= SWIPE_THRESHOLD || Math.abs(velocity) >= 0.45) {
-            triggerBeadPhysics(delta >= 0 ? 1 : -1, velocity);
-          } else {
-            Animated.spring(shiftAnim, {
-              toValue: 0,
-              damping: 16,
-              stiffness: 220,
-              useNativeDriver: true,
-            }).start();
-          }
-        },
-        onPanResponderTerminate: () => {
+  const panResponder = useMemo(() => {
+    const shouldCaptureSwipe = (_, gestureState) => {
+      const primaryDelta = isVerticalRef.current
+        ? Math.abs(gestureState.dy)
+        : Math.abs(gestureState.dx);
+      const secondaryDelta = isVerticalRef.current
+        ? Math.abs(gestureState.dx)
+        : Math.abs(gestureState.dy);
+      return primaryDelta > 8 && primaryDelta >= secondaryDelta;
+    };
+
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: shouldCaptureSwipe,
+      onMoveShouldSetPanResponder: shouldCaptureSwipe,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, gestureState) => {
+        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
+        const clamped = Math.max(-36, Math.min(36, delta));
+        shiftAnim.setValue(clamped);
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
+        const velocity = isVerticalRef.current ? gestureState.vy : gestureState.vx;
+        if (Math.abs(delta) >= SWIPE_THRESHOLD || Math.abs(velocity) >= 0.45) {
+          triggerBeadPhysics(delta >= 0 ? 1 : -1, velocity);
+        } else {
           Animated.spring(shiftAnim, {
             toValue: 0,
             damping: 16,
             stiffness: 220,
             useNativeDriver: true,
           }).start();
-        },
-      }),
-    [shiftAnim, triggerBeadPhysics]
-  );
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(shiftAnim, {
+          toValue: 0,
+          damping: 16,
+          stiffness: 220,
+          useNativeDriver: true,
+        }).start();
+      },
+    });
+  }, [shiftAnim, triggerBeadPhysics]);
 
   const handleLayout = (event) => {
     const { width, height } = event.nativeEvent.layout;
