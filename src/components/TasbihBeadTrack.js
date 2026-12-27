@@ -152,18 +152,29 @@ function buildCordSvgPath(nodes) {
   return d;
 }
 
-function getNodeDisplacement(nodes, t) {
-  const count = nodes.length;
-  if (count === 0) return { dx: 0, dy: 0 };
-  const clamped = Math.max(0, Math.min(1, t));
-  const scaled = clamped * (count - 1);
-  const idx = Math.min(count - 2, Math.floor(scaled));
+function evalPolylineAt(nodes, t) {
+  const count = nodes ? nodes.length : 0;
+  if (count === 0) return { x: 0, y: 0, angle: 0 };
+  if (count === 1) return { x: nodes[0].x, y: nodes[0].y, angle: 0 };
+  const scaled = t * (count - 1);
+  let idx;
+  if (scaled <= 0) {
+    idx = 0;
+  } else if (scaled >= count - 1) {
+    idx = count - 2;
+  } else {
+    idx = Math.floor(scaled);
+  }
   const frac = scaled - idx;
   const a = nodes[idx];
   const b = nodes[idx + 1];
-  const dx = (a.x - a.restX) * (1 - frac) + (b.x - b.restX) * frac;
-  const dy = (a.y - a.restY) * (1 - frac) + (b.y - b.restY) * frac;
-  return { dx, dy };
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return {
+    x: a.x + dx * frac,
+    y: a.y + dy * frac,
+    angle: Math.atan2(dy, dx),
+  };
 }
 
 function useSkiaTexture(material) {
@@ -428,18 +439,17 @@ export default function TasbihBeadTrack({
   const physicsNodes = physicsRef.current?.getNodes() || restNodes;
   const cordSvgPath = buildCordSvgPath(physicsNodes);
 
-  // Center focal bead position (includes live physics displacement)
-  const centerBase = evalQuadBezier(curve.p0, curve.p1, curve.p2, 0.5);
-  const centerDisp = getNodeDisplacement(physicsNodes, 0.5);
-  const centerBeadX = centerBase.x + centerDisp.dx;
-  const centerBeadY = centerBase.y + centerDisp.dy;
+  // Center focal bead position locked 1:1 to exact rendered cord polyline
+  const focalT = 0.5 + slidePhase * SLOT_STEP_T;
+  const centerBeadPt = evalPolylineAt(physicsNodes, focalT);
+  const centerBeadX = centerBeadPt.x;
+  const centerBeadY = centerBeadPt.y;
 
   const dividerSlots = [-1.5, 1.5];
   const rightDividerT = Math.max(-0.2, Math.min(1.2, 0.5 + (1.5 + slidePhase) * SLOT_STEP_T));
-  const rightDividerBase = evalQuadBezier(curve.p0, curve.p1, curve.p2, rightDividerT);
-  const rightDividerDisp = getNodeDisplacement(physicsNodes, rightDividerT);
-  const tasselX = rightDividerBase.x + rightDividerDisp.dx;
-  const tasselY = rightDividerBase.y + rightDividerDisp.dy;
+  const rightDividerPt = evalPolylineAt(physicsNodes, rightDividerT);
+  const tasselX = rightDividerPt.x;
+  const tasselY = rightDividerPt.y;
 
   const renderSkiaStrand = () => {
     const {
@@ -511,10 +521,9 @@ export default function TasbihBeadTrack({
         {dividerSlots.map((slot) => {
           const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
           if (t < -0.15 || t > 1.15) return null;
-          const pt = evalQuadBezier(curve.p0, curve.p1, curve.p2, t);
-          const disp = getNodeDisplacement(physicsNodes, t);
-          const cx = pt.x + disp.dx;
-          const cy = pt.y + disp.dy;
+          const pt = evalPolylineAt(physicsNodes, t);
+          const cx = pt.x;
+          const cy = pt.y;
           const rx = 6;
           const ry = 12;
           return (
@@ -540,77 +549,103 @@ export default function TasbihBeadTrack({
         {BEAD_SLOT_INDICES.map((slot) => {
           const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
           if (t < -0.18 || t > 1.18) return null;
-          const pt = evalQuadBezier(curve.p0, curve.p1, curve.p2, t);
-          const disp = getNodeDisplacement(physicsNodes, t);
-          const cx = pt.x + disp.dx;
-          const cy = pt.y + disp.dy;
+          const pt = evalPolylineAt(physicsNodes, t);
+          const cx = pt.x;
+          const cy = pt.y;
           const r = getBeadRadius(t, 32);
           const isFocal = Math.abs(t - 0.5) < 0.06;
 
           const gradCx = cx - r * 0.32;
-          const gradCy = cy - r * 0.38;
+          const gradCy = cy - r * 0.32;
+          const specCx = cx - r * 0.34;
+          const specCy = cy - r * 0.34;
+          const uvScale = 1.45;
+          const uvOffsetX = ((Math.abs(slot * 17) % 10) / 10 - 0.5) * r * 0.55;
+          const uvOffsetY = ((Math.abs(slot * 29) % 10) / 10 - 0.5) * r * 0.55;
+
+          const boreCos = Math.cos(pt.angle) * r * 0.92;
+          const boreSin = Math.sin(pt.angle) * r * 0.92;
 
           return (
             <Group key={`bead-${slot}`}>
-              {/* Drop shadow + photographic bead texture */}
+              {/* Drop shadow + photographic bead texture with per-slot grain offset */}
               <Circle cx={cx} cy={cy} r={r}>
                 {textureImage ? (
                   <ImageShader
                     image={textureImage}
                     fit="cover"
-                    rect={{ x: cx - r, y: cy - r, width: r * 2, height: r * 2 }}
+                    rect={{
+                      x: cx - r * uvScale + uvOffsetX,
+                      y: cy - r * uvScale + uvOffsetY,
+                      width: r * 2 * uvScale,
+                      height: r * 2 * uvScale,
+                    }}
                   />
                 ) : (
                   <RadialGradient
                     c={vec(gradCx, gradCy)}
-                    r={r * 1.36}
+                    r={r * 1.45}
                     colors={palette.colors}
                     positions={palette.positions}
                   />
                 )}
-                <Shadow dx={0} dy={shadowDy} blur={shadowBlur} color={shadowColor} />
+                <Shadow dx={0} dy={6} blur={10} color="rgba(17, 19, 21, 0.22)" />
               </Circle>
 
-              {/* Realistic 3D spherical shading overlay on top of photographic texture */}
+              {/* Realistic 3D spherical form shading overlay on top of photographic texture */}
               <Circle cx={cx} cy={cy} r={r}>
                 <RadialGradient
                   c={vec(gradCx, gradCy)}
-                  r={r * 1.25}
+                  r={r * 1.45}
                   colors={[
-                    'rgba(255, 255, 255, 0.24)',
-                    'rgba(255, 255, 255, 0.0)',
-                    'rgba(0, 0, 0, 0.32)',
-                    'rgba(0, 0, 0, 0.62)',
+                    'rgba(255, 255, 255, 0.08)',
+                    'rgba(0, 0, 0, 0.0)',
+                    'rgba(0, 0, 0, 0.38)',
+                    'rgba(0, 0, 0, 0.68)',
                   ]}
-                  positions={[0, 0.42, 0.82, 1]}
+                  positions={[0, 0.38, 0.78, 1]}
                 />
               </Circle>
 
-              {/* Subtle rim light on bottom-right edge */}
+              {/* Subtle bounced rim light on the lower-right edge */}
+              <Circle cx={cx} cy={cy} r={r}>
+                <RadialGradient
+                  c={vec(cx + r * 0.58, cy + r * 0.58)}
+                  r={r * 0.72}
+                  colors={['rgba(255, 250, 240, 0.14)', 'rgba(255, 250, 240, 0)']}
+                  positions={[0, 1]}
+                />
+              </Circle>
+
+              {/* Subtle warm-gold metallic rim on focal bead */}
               {isFocal && (
                 <Circle
                   cx={cx}
                   cy={cy}
-                  r={r}
+                  r={r - 0.75}
                   style="stroke"
-                  strokeWidth={1.8}
-                  color="#D97706"
+                  strokeWidth={1.5}
+                  color="rgba(217, 178, 102, 0.55)"
                 />
               )}
 
-              {/* Crisp specular highlight dot */}
-              <Group
-                origin={vec(cx - r * 0.32, cy - r * 0.36)}
-                transform={[{ rotate: -0.44 }]}
-              >
-                <Oval
-                  x={cx - r * 0.32 - r * 0.28}
-                  y={cy - r * 0.36 - r * 0.14}
-                  width={r * 0.56}
-                  height={r * 0.28}
-                  color="rgba(255, 255, 255, 0.38)"
+              {/* Physical cord bore-hole shadows where cord threads through bead */}
+              <Circle cx={cx - boreCos} cy={cy - boreSin} r={3.2} color="rgba(0, 0, 0, 0.55)" />
+              <Circle cx={cx + boreCos} cy={cy + boreSin} r={3.2} color="rgba(0, 0, 0, 0.55)" />
+
+              {/* Soft feathered specular catchlight */}
+              <Circle cx={specCx} cy={specCy} r={r * 0.42}>
+                <RadialGradient
+                  c={vec(specCx, specCy)}
+                  r={r * 0.42}
+                  colors={[
+                    'rgba(255, 255, 255, 0.38)',
+                    'rgba(255, 255, 255, 0.08)',
+                    'rgba(255, 255, 255, 0)',
+                  ]}
+                  positions={[0, 0.55, 1]}
                 />
-              </Group>
+              </Circle>
             </Group>
           );
         })}
@@ -645,8 +680,8 @@ export default function TasbihBeadTrack({
                     height: diameter,
                     borderRadius: diameter / 2,
                     transform: [{ translateY: arcDip }],
-                    borderWidth: isFocal ? 1.8 : 0,
-                    borderColor: isFocal ? '#D97706' : 'transparent',
+                    borderWidth: isFocal ? 1.5 : 0,
+                    borderColor: isFocal ? 'rgba(217, 178, 102, 0.55)' : 'transparent',
                     overflow: 'hidden',
                   },
                 ]}
