@@ -9,81 +9,94 @@ import {
 describe('tasbihHaptics', () => {
   const originalOS = Platform.OS;
   let vibrateSpy;
+  let cancelSpy;
 
   beforeEach(() => {
     vibrateSpy = jest.spyOn(Vibration, 'vibrate').mockImplementation(() => {});
+    cancelSpy = jest.spyOn(Vibration, 'cancel').mockImplementation(() => {});
   });
 
   afterEach(() => {
     stopHoldRumble();
     Platform.OS = originalOS;
     vibrateSpy.mockRestore();
+    cancelSpy.mockRestore();
     jest.useRealTimers();
   });
 
   describe('startHoldRumble / stopHoldRumble', () => {
-    it('fires periodic gentle rumble pulses while held and stops cleanly', () => {
+    it('fires a gentle sustained hold onset and low-frequency pulse after 260ms on Android', () => {
       jest.useFakeTimers();
+      Platform.OS = 'android';
 
       startHoldRumble(true);
       expect(vibrateSpy).toHaveBeenCalledTimes(1);
-      expect(vibrateSpy).toHaveBeenLastCalledWith(7);
+      expect(vibrateSpy).toHaveBeenLastCalledWith(24);
 
-      jest.advanceTimersByTime(190);
+      jest.advanceTimersByTime(259);
+      expect(vibrateSpy).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(1);
+      expect(vibrateSpy).toHaveBeenCalledTimes(2);
+      expect(vibrateSpy).toHaveBeenLastCalledWith(10);
+
+      jest.advanceTimersByTime(220);
       expect(vibrateSpy).toHaveBeenCalledTimes(3);
+      expect(vibrateSpy).toHaveBeenLastCalledWith(10);
 
       stopHoldRumble();
-      jest.advanceTimersByTime(300);
+      expect(cancelSpy).toHaveBeenCalled();
+      jest.advanceTimersByTime(500);
       expect(vibrateSpy).toHaveBeenCalledTimes(3);
+    });
+
+    it('uses softer onset duration on iOS', () => {
+      jest.useFakeTimers();
+      Platform.OS = 'ios';
+
+      startHoldRumble(true);
+      expect(vibrateSpy).toHaveBeenCalledTimes(1);
+      expect(vibrateSpy).toHaveBeenLastCalledWith(10);
     });
 
     it('does nothing when disabled', () => {
       jest.useFakeTimers();
       startHoldRumble(false);
-      jest.advanceTimersByTime(200);
+      jest.advanceTimersByTime(500);
       expect(vibrateSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('triggerMagneticTension', () => {
-    it('fires progressive micro-rumble durations for steps 0, 1, 2', () => {
+    it('is a clean no-op for smooth hold-then-release feel', () => {
       triggerMagneticTension(0, true);
       triggerMagneticTension(1, true);
       triggerMagneticTension(2, true);
-
-      expect(vibrateSpy).toHaveBeenNthCalledWith(1, 6);
-      expect(vibrateSpy).toHaveBeenNthCalledWith(2, 8);
-      expect(vibrateSpy).toHaveBeenNthCalledWith(3, 10);
-    });
-
-    it('does nothing when disabled or stepIndex is out of range', () => {
       triggerMagneticTension(0, false);
-      triggerMagneticTension(5, true);
-      triggerMagneticTension(-1, true);
 
       expect(vibrateSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('triggerMagneticRelease', () => {
-    it('fires Android shortened pattern for normal and milestone releases', () => {
+    it('fires subtle single tap for normal release and Android pattern for milestone', () => {
       Platform.OS = 'android';
 
       triggerMagneticRelease(false, true);
       triggerMagneticRelease(true, true);
 
-      expect(vibrateSpy).toHaveBeenNthCalledWith(1, [0, 10]);
-      expect(vibrateSpy).toHaveBeenNthCalledWith(2, [0, 12, 28, 28]);
+      expect(vibrateSpy).toHaveBeenNthCalledWith(1, 12);
+      expect(vibrateSpy).toHaveBeenNthCalledWith(2, [0, 10, 26, 20]);
     });
 
-    it('fires iOS pulse duration for normal and milestone releases', () => {
+    it('fires subtle pulse duration for normal and milestone releases on iOS', () => {
       Platform.OS = 'ios';
 
       triggerMagneticRelease(false, true);
       triggerMagneticRelease(true, true);
 
-      expect(vibrateSpy).toHaveBeenNthCalledWith(1, 14);
-      expect(vibrateSpy).toHaveBeenNthCalledWith(2, 45);
+      expect(vibrateSpy).toHaveBeenNthCalledWith(1, 12);
+      expect(vibrateSpy).toHaveBeenNthCalledWith(2, 24);
     });
 
     it('does nothing when disabled', () => {

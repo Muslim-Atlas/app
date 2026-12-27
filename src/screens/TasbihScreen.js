@@ -40,6 +40,8 @@ function getStitchColors(isDark) {
       sageBorder: 'rgba(85, 191, 131, 0.4)',
       activeBorder: '#55BF83',
       onSage: '#FAF9F6',
+      onPrimary: '#002110',
+      progressTrack: 'rgba(85, 191, 131, 0.18)',
       sheetBg: '#191C1F',
       rowBg: '#111315',
       closeBg: '#23272B',
@@ -61,6 +63,8 @@ function getStitchColors(isDark) {
     sageBorder: '#C2E1C5',
     activeBorder: '#0E6B4E',
     onSage: '#0B2E20',
+    onPrimary: '#FFFFFF',
+    progressTrack: 'rgba(14, 107, 78, 0.14)',
     sheetBg: '#FFFFFF',
     rowBg: '#FAF9F6',
     closeBg: '#FAF9F6',
@@ -101,6 +105,7 @@ export default function TasbihScreen() {
   const isVertical = orientation === 'vertical';
   const isAtLimit = target !== null && count >= target;
   const targetLabel = target === null ? '∞' : String(target);
+  const progressRatio = target && target > 0 ? Math.min(1, Math.max(0, count / target)) : 0;
   const showCompleteOverlay = isAtLimit && !completeDismissed;
 
   useEffect(() => {
@@ -191,245 +196,305 @@ export default function TasbihScreen() {
     reset();
   };
 
-  const statusPillText = `${activeDhikr.transliteration} · Tap to change`;
+  const statusPillText = isVertical
+    ? activeDhikr.transliteration
+    : `${activeDhikr.transliteration} · Tap to change`;
   const swipeHintText = isAtLimit
     ? 'Target reached · Tap Reset to start again'
     : 'Swipe bead to count';
+
+  const renderHeroReadout = (verticalLayout) => (
+    <View
+      style={[
+        styles.readoutSection,
+        verticalLayout && styles.readoutSectionVertical,
+      ]}
+      pointerEvents="box-none"
+    >
+      <Pressable
+        testID="tasbih-dhikr-trigger"
+        accessibilityRole="button"
+        accessibilityLabel={`Current dhikr ${activeDhikr.transliteration}. Tap to choose dhikr.`}
+        onPress={() => setDhikrModalVisible(true)}
+        style={styles.dhikrTrigger}
+      >
+        <Text
+          testID="tasbih-arabic-phrase"
+          style={[
+            styles.arabicPhrase,
+            verticalLayout ? styles.arabicPhraseVertical : styles.arabicPhraseHorizontal,
+            { color: colors.primary },
+          ]}
+        >
+          {activeDhikr.arabic}
+        </Text>
+      </Pressable>
+
+      <TouchableOpacity
+        testID="tasbih-status-pill"
+        accessibilityRole="button"
+        accessibilityLabel={`${statusPillText}. Tap to change dhikr.`}
+        onPress={() => setDhikrModalVisible(true)}
+        style={[
+          styles.statusPill,
+          {
+            backgroundColor: colors.container,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <Text style={[styles.statusPillText, { color: colors.muted }]}>
+          {statusPillText}
+        </Text>
+        <Ionicons name="chevron-down" size={14} color={colors.muted} />
+      </TouchableOpacity>
+
+      <View style={styles.counterRow} pointerEvents="box-none">
+        <Text
+          testID="tasbih-count"
+          style={[
+            styles.countValue,
+            verticalLayout ? styles.countValueVertical : styles.countValueHorizontal,
+            { color: colors.ink },
+          ]}
+        >
+          {count}
+        </Text>
+        <TouchableOpacity
+          testID="tasbih-target-trigger"
+          accessibilityRole="button"
+          accessibilityLabel={`Target ${targetLabel}. Tap to change target count.`}
+          onPress={() => setDhikrModalVisible(true)}
+        >
+          <Text testID="tasbih-target-readout" style={[styles.countTarget, { color: colors.muted }]}>
+            / {targetLabel}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {target !== null && (
+        <View
+          testID="tasbih-progress-track"
+          style={[
+            styles.progressTrack,
+            verticalLayout ? styles.progressTrackVertical : styles.progressTrackHorizontal,
+            { backgroundColor: colors.progressTrack },
+          ]}
+        >
+          <View
+            testID="tasbih-progress-fill"
+            style={[
+              styles.progressFill,
+              {
+                width: `${Math.round(progressRatio * 100)}%`,
+                backgroundColor: colors.primary,
+              },
+            ]}
+          />
+        </View>
+      )}
+
+      {/* Swipe Instruction with Animated Directional Arrow */}
+      <View style={[styles.swipeHintRow, verticalLayout && styles.swipeHintRowVertical]} pointerEvents="none">
+        <Text
+          testID="tasbih-swipe-hint"
+          style={[
+            styles.swipeHint,
+            verticalLayout && styles.swipeHintVertical,
+            { color: isAtLimit ? colors.primary : colors.muted },
+          ]}
+        >
+          {swipeHintText}
+        </Text>
+        {!isAtLimit && (
+          <Animated.View
+            testID="tasbih-swipe-arrow"
+            style={{
+              transform: [
+                isVertical
+                  ? { translateY: arrowTranslate }
+                  : { translateX: arrowTranslate },
+              ],
+            }}
+          >
+            <Ionicons
+              name={
+                incrementDirection === null
+                  ? (isVertical ? 'swap-vertical' : 'swap-horizontal')
+                  : isVertical
+                    ? (incrementDirection === -1 ? 'arrow-up' : 'arrow-down')
+                    : (incrementDirection === -1 ? 'arrow-back' : 'arrow-forward')
+              }
+              size={15}
+              color={colors.primary}
+            />
+          </Animated.View>
+        )}
+      </View>
+    </View>
+  );
+
+  const renderResetButton = () => (
+    <TouchableOpacity
+      testID="tasbih-reset-button"
+      accessibilityRole="button"
+      accessibilityLabel="Reset Tasbih count"
+      onPress={handleConfirmReset}
+      hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+      style={[
+        styles.prominentResetBtn,
+        {
+          backgroundColor: colors.primary,
+          shadowColor: colors.primary,
+          opacity: count === 0 ? 0.45 : 1,
+        },
+      ]}
+    >
+      <Ionicons name="refresh" size={18} color={colors.onPrimary} />
+      <Text style={[styles.prominentResetText, { color: colors.onPrimary }]}>
+        Reset
+      </Text>
+    </TouchableOpacity>
+  );
 
   return (
     <SafeAreaView
       style={[styles.safeArea, { backgroundColor: colors.surface }]}
       edges={['top', 'left', 'right']}
     >
-      {/* Full-Screen Edge-to-Edge Tasbih Background Layer */}
+      {/* Clean flat editorial header seamlessly blended with screen surface */}
       <View
-        testID={isVertical ? 'tasbih-vertical-stage' : 'tasbih-horizontal-stage'}
-        style={styles.fullBleedStrand}
+        style={[styles.headerBar, { backgroundColor: colors.surface }]}
+        pointerEvents="box-none"
       >
-        <TasbihBeadTrack
-          count={count}
-          target={target}
-          material={material}
-          orientation={orientation}
-          onAdvance={handleAdvance}
-          onDecrement={handleDecrement}
-          onDirectionLock={handleDirectionLock}
-          incrementDirection={incrementDirection}
-          isDark={isDark}
-          isAtLimit={isAtLimit}
-          hapticsEnabled={hapticsEnabled}
-        />
-      </View>
-
-      <View style={styles.screenContainer} pointerEvents="box-none">
-        {/* Top Editorial Header & Orientation Controls */}
-        <View
-          style={[
-            styles.topOverlay,
-            isVertical && {
-              backgroundColor: colors.surface,
-              paddingBottom: 14,
-              borderBottomLeftRadius: 24,
-              borderBottomRightRadius: 24,
-            },
-          ]}
-          pointerEvents="box-none"
-        >
-          <View style={styles.header} pointerEvents="box-none">
-            <View style={styles.headerTitleCol} pointerEvents="none">
-              <Text style={[styles.title, { color: colors.ink }]}>Tasbih</Text>
-            </View>
-
-            <View style={styles.headerControls}>
-              <TouchableOpacity
-                testID="tasbih-orientation-toggle"
-                accessibilityRole="button"
-                accessibilityLabel={`Orientation: ${isVertical ? 'Vertical' : 'Horizontal'}. Tap to switch.`}
-                onPress={handleToggleOrientation}
-                style={[
-                  styles.headerPill,
-                  {
-                    backgroundColor: colors.containerLow,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={isVertical ? 'swap-vertical' : 'swap-horizontal'}
-                  size={14}
-                  color={colors.primary}
-                />
-                <Text style={[styles.headerPillText, { color: colors.ink }]}>
-                  {isVertical ? 'Vertical' : 'Horizontal'}
-                </Text>
-              </TouchableOpacity>
-            </View>
+        <View style={styles.header} pointerEvents="box-none">
+          <View style={styles.headerTitleCol} pointerEvents="none">
+            <Text style={[styles.title, { color: colors.ink }]}>Tasbih</Text>
           </View>
 
-          {/* Centered Arabic Dhikr, Status Pill & Typographic Counter */}
-          <View style={styles.readoutSection} pointerEvents="box-none">
-            <Pressable
-              testID="tasbih-dhikr-trigger"
-              accessibilityRole="button"
-              accessibilityLabel={`Current dhikr ${activeDhikr.transliteration}. Tap to choose dhikr.`}
-              onPress={() => setDhikrModalVisible(true)}
-              style={styles.dhikrTrigger}
-            >
-              <Text
-                testID="tasbih-arabic-phrase"
-                style={[styles.arabicPhrase, { color: colors.primary }]}
-              >
-                {activeDhikr.arabic}
-              </Text>
-            </Pressable>
-
+          <View style={styles.headerControls}>
             <TouchableOpacity
-              testID="tasbih-status-pill"
+              testID="tasbih-orientation-toggle"
               accessibilityRole="button"
-              accessibilityLabel={`${statusPillText}. Tap to change dhikr.`}
-              onPress={() => setDhikrModalVisible(true)}
+              accessibilityLabel={`Orientation: ${isVertical ? 'Vertical' : 'Horizontal'}. Tap to switch.`}
+              onPress={handleToggleOrientation}
               style={[
-                styles.statusPill,
-                {
-                  backgroundColor: colors.container,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <Text style={[styles.statusPillText, { color: colors.muted }]}>
-                {statusPillText}
-              </Text>
-              <Ionicons name="chevron-down" size={14} color={colors.muted} />
-            </TouchableOpacity>
-
-            <View style={styles.counterRow} pointerEvents="box-none">
-              <Text testID="tasbih-count" style={[styles.countValue, { color: colors.ink }]}>
-                {count}
-              </Text>
-              <TouchableOpacity
-                testID="tasbih-target-trigger"
-                accessibilityRole="button"
-                accessibilityLabel={`Target ${targetLabel}. Tap to change target count.`}
-                onPress={() => setDhikrModalVisible(true)}
-              >
-                <Text testID="tasbih-target-readout" style={[styles.countTarget, { color: colors.muted }]}>
-                  / {targetLabel}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Swipe Instruction with Animated Directional Arrow (ABOVE the beads) */}
-            <View style={styles.swipeHintRow} pointerEvents="none">
-              <Text
-                testID="tasbih-swipe-hint"
-                style={[
-                  styles.swipeHint,
-                  { color: isAtLimit ? colors.primary : colors.muted },
-                ]}
-              >
-                {swipeHintText}
-              </Text>
-              {!isAtLimit && (
-                <Animated.View
-                  testID="tasbih-swipe-arrow"
-                  style={{
-                    transform: [
-                      isVertical
-                        ? { translateY: arrowTranslate }
-                        : { translateX: arrowTranslate },
-                    ],
-                  }}
-                >
-                  <Ionicons
-                    name={
-                      incrementDirection === null
-                        ? (isVertical ? 'swap-vertical' : 'swap-horizontal')
-                        : isVertical
-                          ? (incrementDirection === -1 ? 'arrow-up' : 'arrow-down')
-                          : (incrementDirection === -1 ? 'arrow-back' : 'arrow-forward')
-                    }
-                    size={15}
-                    color={colors.primary}
-                  />
-                </Animated.View>
-              )}
-            </View>
-          </View>
-        </View>
-
-        {/* Bottom Reset Button + 5-Column Bead Style Picker */}
-        <View style={styles.bottomOverlay} pointerEvents="box-none">
-          <View style={styles.resetButtonWrap} pointerEvents="box-none">
-            <TouchableOpacity
-              testID="tasbih-reset-button"
-              accessibilityRole="button"
-              accessibilityLabel="Reset Tasbih count"
-              onPress={handleConfirmReset}
-              hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
-              style={[
-                styles.prominentResetBtn,
+                styles.headerPill,
                 {
                   backgroundColor: colors.containerLow,
                   borderColor: colors.border,
                 },
               ]}
             >
-              <Ionicons name="refresh" size={18} color={colors.primary} />
-              <Text style={[styles.prominentResetText, { color: colors.primary }]}>
-                Reset
+              <Ionicons
+                name={isVertical ? 'swap-vertical' : 'swap-horizontal'}
+                size={14}
+                color={colors.primary}
+              />
+              <Text style={[styles.headerPillText, { color: colors.ink }]}>
+                {isVertical ? 'Vertical' : 'Horizontal'}
               </Text>
             </TouchableOpacity>
           </View>
+        </View>
+      </View>
 
-          <View style={styles.materialSection} pointerEvents="box-none">
-            <View style={styles.materialHeader} pointerEvents="none">
-              <Text style={[styles.materialHeaderTitle, { color: colors.muted }]}>
-                Bead Style
-              </Text>
+      {/* Clipped Stage Area below header: vertical strand NEVER bleeds into header/status bar */}
+      <View style={styles.stageArea}>
+        {/* Full-Bleed Tasbih Strand Background Layer */}
+        <View
+          testID={isVertical ? 'tasbih-vertical-stage' : 'tasbih-horizontal-stage'}
+          style={styles.fullBleedStrand}
+        >
+          <TasbihBeadTrack
+            count={count}
+            target={target}
+            material={material}
+            orientation={orientation}
+            onAdvance={handleAdvance}
+            onDecrement={handleDecrement}
+            onDirectionLock={handleDirectionLock}
+            incrementDirection={incrementDirection}
+            isDark={isDark}
+            isAtLimit={isAtLimit}
+            hapticsEnabled={hapticsEnabled}
+          />
+        </View>
+
+        <View style={styles.screenContainer} pointerEvents="box-none">
+          {isVertical ? (
+            /* Vertical Split Canvas: Left column controls, right-thumb curved strand */
+            <View style={styles.verticalLeftColumn} pointerEvents="box-none">
+              {renderHeroReadout(true)}
+              <View style={styles.verticalResetWrap} pointerEvents="box-none">
+                {renderResetButton()}
+              </View>
             </View>
+          ) : (
+            /* Horizontal Mode: Upper Hero Counter & Readout above the horizontal arc */
+            <View style={styles.topOverlay} pointerEvents="box-none">
+              {renderHeroReadout(false)}
+            </View>
+          )}
 
-            <View style={styles.materialGrid} testID="tasbih-material-row">
-              {TASBIH_MATERIALS.map((item) => {
-                const itemPalette = MATERIAL_PALETTES[item];
-                const isSelected = material === item;
-                return (
-                  <TouchableOpacity
-                    key={item}
-                    testID={`tasbih-material-${item}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                    onPress={() => setMaterial(item)}
-                    style={[
-                      styles.materialCard,
-                      {
-                        backgroundColor: isSelected ? colors.sageBg : colors.containerLow,
-                        borderColor: isSelected ? colors.activeBorder : colors.border,
-                      },
-                    ]}
-                  >
-                    <Image
-                      testID={`tasbih-material-sprite-${item}`}
-                      source={MATERIAL_SPRITES[item]}
-                      style={styles.swatchSprite}
-                      resizeMode="contain"
-                    />
-                    <Text
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.8}
+          {/* Bottom Reset Button (Horizontal only) + 5-Column Bead Style Picker */}
+          <View style={styles.bottomOverlay} pointerEvents="box-none">
+            {!isVertical && (
+              <View style={styles.resetButtonWrap} pointerEvents="box-none">
+                {renderResetButton()}
+              </View>
+            )}
+
+            <View style={styles.materialSection} pointerEvents="box-none">
+              <View style={styles.materialHeader} pointerEvents="none">
+                <Text style={[styles.materialHeaderTitle, { color: colors.muted }]}>
+                  Bead Style
+                </Text>
+              </View>
+
+              <View style={styles.materialGrid} testID="tasbih-material-row">
+                {TASBIH_MATERIALS.map((item) => {
+                  const itemPalette = MATERIAL_PALETTES[item];
+                  const isSelected = material === item;
+                  return (
+                    <TouchableOpacity
+                      key={item}
+                      testID={`tasbih-material-${item}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      onPress={() => setMaterial(item)}
                       style={[
-                        styles.materialLabel,
+                        styles.materialCard,
                         {
-                          fontFamily: isSelected ? 'Syne-Bold' : 'Syne-Regular',
-                          color: isSelected ? colors.onSage : colors.muted,
+                          backgroundColor: isSelected ? colors.sageBg : colors.containerLow,
+                          borderColor: isSelected ? colors.activeBorder : colors.border,
                         },
                       ]}
                     >
-                      {itemPalette.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                      <Image
+                        testID={`tasbih-material-sprite-${item}`}
+                        source={MATERIAL_SPRITES[item]}
+                        style={styles.swatchSprite}
+                        resizeMode="contain"
+                      />
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.8}
+                        style={[
+                          styles.materialLabel,
+                          {
+                            fontFamily: isSelected ? 'Syne-Bold' : 'Syne-Regular',
+                            color: isSelected ? colors.onSage : colors.muted,
+                          },
+                        ]}
+                      >
+                        {itemPalette.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
           </View>
         </View>
@@ -699,17 +764,38 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
+  headerBar: {
+    paddingTop: 10,
+    paddingBottom: 10,
+    zIndex: 20,
+  },
+  stageArea: {
+    flex: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
   fullBleedStrand: {
     ...StyleSheet.absoluteFillObject,
   },
   screenContainer: {
     flex: 1,
     justifyContent: 'space-between',
-    paddingTop: 12,
+    paddingTop: 8,
     paddingBottom: 112,
   },
   topOverlay: {
     gap: 4,
+  },
+  verticalLeftColumn: {
+    flex: 1,
+    width: '54%',
+    paddingLeft: 20,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  verticalResetWrap: {
+    marginTop: 18,
+    alignItems: 'flex-start',
   },
   bottomOverlay: {
     gap: 14,
@@ -719,7 +805,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: 6,
+    marginTop: 8,
+  },
+  swipeHintRowVertical: {
+    justifyContent: 'flex-start',
   },
   swipeHint: {
     fontFamily: 'Syne-Bold',
@@ -727,6 +816,9 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     letterSpacing: 0.2,
     textAlign: 'center',
+  },
+  swipeHintVertical: {
+    textAlign: 'left',
   },
   resetButtonWrap: {
     alignItems: 'center',
@@ -738,14 +830,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 28,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: 999,
-    borderWidth: 1,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 5,
   },
   prominentResetText: {
     fontFamily: 'Syne-Bold',
@@ -865,15 +955,27 @@ const styles = StyleSheet.create({
     marginTop: 6,
     paddingHorizontal: 20,
   },
+  readoutSectionVertical: {
+    alignItems: 'flex-start',
+    paddingHorizontal: 0,
+    marginTop: 0,
+    gap: 8,
+  },
   dhikrTrigger: {
-    paddingHorizontal: 12,
     paddingVertical: 2,
   },
   arabicPhrase: {
-    fontSize: 30,
     fontWeight: '700',
-    lineHeight: 46,
+  },
+  arabicPhraseHorizontal: {
+    fontSize: 40,
+    lineHeight: 54,
     textAlign: 'center',
+  },
+  arabicPhraseVertical: {
+    fontSize: 38,
+    lineHeight: 52,
+    textAlign: 'left',
   },
   statusPill: {
     flexDirection: 'row',
@@ -882,7 +984,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
   statusDot: {
     width: 7,
@@ -897,21 +999,43 @@ const styles = StyleSheet.create({
   counterRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 6,
+    gap: 8,
     marginTop: 4,
   },
   countValue: {
     fontFamily: 'Unbounded-Bold',
-    fontSize: 38,
-    lineHeight: 44,
-    letterSpacing: -0.5,
+    letterSpacing: -1,
     fontVariant: ['tabular-nums'],
+  },
+  countValueHorizontal: {
+    fontSize: 74,
+    lineHeight: 82,
+  },
+  countValueVertical: {
+    fontSize: 66,
+    lineHeight: 74,
   },
   countTarget: {
     fontFamily: 'Unbounded-Bold',
-    fontSize: 18,
-    lineHeight: 24,
+    fontSize: 20,
+    lineHeight: 26,
     fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+    marginTop: 4,
+  },
+  progressTrackHorizontal: {
+    width: 196,
+  },
+  progressTrackVertical: {
+    width: 168,
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
   },
   heroStage: {
     flex: 1,

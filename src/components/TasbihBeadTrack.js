@@ -11,7 +11,6 @@ import {
   startHoldRumble,
   stopHoldRumble,
   triggerMagneticRelease,
-  triggerMagneticTension,
 } from '../utils/tasbihHaptics';
 
 const SCREEN_WIDTH = Dimensions.get('window').width || 390;
@@ -27,7 +26,6 @@ const BEAD_SLOT_INDICES = Object.freeze([-4, -3, -2, -1, 0, 1, 2, 3, 4]);
 const CASCADE_STAGE1_END = 0.55;
 const CASCADE_STAGE1_CENTER_OFFSET = 0.85;
 const CASCADE_STAGGER_PER_SLOT = 0.06;
-const TENSION_THRESHOLDS = [0.18, 0.36, 0.5];
 const CORD_COLORS = ['#8C7A63', '#B5A186', '#6E5F4C'];
 const CORD_POSITIONS = [0, 0.5, 1];
 const SHADOW_COLORS = [
@@ -36,9 +34,21 @@ const SHADOW_COLORS = [
   'rgba(17, 19, 21, 0)',
 ];
 const SHADOW_POSITIONS = [0, 0.65, 1];
-const FOCAL_GLOW_LIGHT = ['rgba(217, 178, 102, 0.24)', 'rgba(217, 178, 102, 0)'];
-const FOCAL_GLOW_DARK = ['rgba(85, 191, 131, 0.24)', 'rgba(85, 191, 131, 0)'];
-const FOCAL_GLOW_POSITIONS = [0, 1];
+const FOCAL_GLOW_LIGHT = [
+  'rgba(14, 107, 78, 0.34)',
+  'rgba(217, 178, 102, 0.22)',
+  'rgba(217, 178, 102, 0)',
+];
+const FOCAL_GLOW_DARK = [
+  'rgba(85, 191, 131, 0.44)',
+  'rgba(85, 191, 131, 0.16)',
+  'rgba(85, 191, 131, 0)',
+];
+const FOCAL_GLOW_POSITIONS = [0, 0.55, 1];
+
+function easeInOutQuad(t) {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
 
 function easeOutCubic(t) {
   return 1 - Math.pow(1 - t, 3);
@@ -75,7 +85,8 @@ export function getSlotOffset(slot, cascadeProgress) {
 
   if (p <= CASCADE_STAGE1_END) {
     if (slot === 0) {
-      return dir * (p / CASCADE_STAGE1_END) * CASCADE_STAGE1_CENTER_OFFSET;
+      const stage1T = easeInOutQuad(p / CASCADE_STAGE1_END);
+      return dir * stage1T * CASCADE_STAGE1_CENTER_OFFSET;
     }
     return 0;
   }
@@ -194,16 +205,16 @@ function getBeadRadius(t, focalR = 40) {
 
 function getCurveEndpoints(width, height, isVertical) {
   if (isVertical) {
-    const midX = width / 2;
-    const bulgeX = midX + Math.min(72, width * 0.22);
+    const midX = width * 0.74;
+    const bulgeX = midX + Math.min(44, width * 0.11);
     return {
-      p0: { x: midX - 26, y: -48 },
+      p0: { x: midX - 18, y: -36 },
       p1: { x: bulgeX, y: height / 2 },
-      p2: { x: midX - 26, y: height + 48 },
+      p2: { x: midX - 18, y: height + 36 },
     };
   }
-  const centerY = height * 0.54;
-  const arcRise = 68;
+  const centerY = height * 0.56;
+  const arcRise = 64;
   return {
     p0: { x: -48, y: centerY + arcRise },
     p1: { x: width / 2, y: centerY - arcRise },
@@ -295,10 +306,9 @@ function TasbihBeadTrack({
   const cascadeValueRef = useRef(0);
   const pendingAdvanceRef = useRef(0);
   const collisionFiredRef = useRef(false);
-  const tensionStepRef = useRef(-1);
 
   // Coupled string physics engine
-  const [, setPhysicsTick] = useState(0);
+  const [physicsTick, setPhysicsTick] = useState(0);
   const physicsRafRef = useRef(null);
   const lastFrameTimeRef = useRef(0);
 
@@ -454,7 +464,7 @@ function TasbihBeadTrack({
       ? Math.max(0, Math.min(1, startMagnitude))
       : (current * dir > 0 ? Math.min(1, Math.abs(current)) : 0);
     const remaining = 1 - startP;
-    const duration = Math.max(140, Math.round(300 * remaining));
+    const duration = Math.max(120, Math.round(230 * remaining));
     const startTime = Date.now();
     pendingAdvanceRef.current = deltaCount;
     collisionFiredRef.current = false;
@@ -534,7 +544,7 @@ function TasbihBeadTrack({
       }
     };
     cascadeRafRef.current = requestAnimationFrame(tick);
-  }, []);
+  }, [flushPendingAdvance]);
 
   useEffect(() => () => {
     stopHoldRumble();
@@ -590,10 +600,9 @@ function TasbihBeadTrack({
       );
       const distToCenter = Math.hypot(locationX - centerPt.x, locationY - centerPt.y);
 
-      if (distToCenter <= 52) {
+      if (distToCenter <= 64) {
         touchModeRef.current = 'center';
         grabbedNodeRef.current = -1;
-        tensionStepRef.current = -1;
         startHoldRumble(hapticsEnabledRef.current);
       } else {
         touchModeRef.current = 'string';
@@ -620,15 +629,6 @@ function TasbihBeadTrack({
       } else if (touchModeRef.current === 'center' && !isAtLimitRef.current) {
         const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
         const clamped = Math.max(-CASCADE_STAGE1_END, Math.min(CASCADE_STAGE1_END, delta / 75));
-        const absP = Math.abs(clamped);
-        let nextStep = -1;
-        for (let i = 0; i < TENSION_THRESHOLDS.length; i += 1) {
-          if (absP >= TENSION_THRESHOLDS[i]) nextStep = i;
-        }
-        if (nextStep > tensionStepRef.current) {
-          tensionStepRef.current = nextStep;
-          triggerMagneticTension(nextStep, hapticsEnabledRef.current);
-        }
         cascadeValueRef.current = clamped;
         setCascadeProgress(clamped);
       }
@@ -654,7 +654,6 @@ function TasbihBeadTrack({
       }
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
-      tensionStepRef.current = -1;
     },
     onPanResponderTerminate: () => {
       stopHoldRumble();
@@ -665,7 +664,6 @@ function TasbihBeadTrack({
       animateSpringBack();
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
-      tensionStepRef.current = -1;
     },
   }), [animateSpringBack, flushPendingAdvance, startPhysicsLoop, triggerAdvance]);
 
@@ -683,6 +681,13 @@ function TasbihBeadTrack({
   const tasselSprite = useSkiaSprite(TASSEL_SPRITE);
 
   const physicsNodes = physicsRef.current?.getNodes() || restNodes;
+
+  // Memoize Skia cord path so stationary counting frames avoid re-allocating C++ paths
+  const cordPath = useMemo(() => {
+    if (!SkiaModule) return null;
+    void physicsTick;
+    return buildCordSkiaPath(SkiaModule.Skia, physicsNodes);
+  }, [physicsNodes, physicsTick]);
 
   const ringSize = Math.max(12, target || 33);
   const ringMarkers = useMemo(() => {
@@ -709,7 +714,6 @@ function TasbihBeadTrack({
 
   const renderSkiaStrand = () => {
     const {
-      Skia,
       Canvas,
       Group,
       Path,
@@ -721,8 +725,8 @@ function TasbihBeadTrack({
       vec,
     } = SkiaModule;
 
-    const cordPath = buildCordSkiaPath(Skia, physicsNodes);
     const focalGlowColors = isDark ? FOCAL_GLOW_DARK : FOCAL_GLOW_LIGHT;
+    const focalRingOpacity = Math.max(0, 1 - Math.abs(cascadeProgress) / 0.1);
 
     return (
       <Canvas
@@ -812,16 +816,29 @@ function TasbihBeadTrack({
 
           return (
             <Group key={`bead-${slot}`}>
-              {/* Subtle soft ambient glow behind the active focal bead (no blur pass) */}
+              {/* Luminous ambient halo + subtle ring behind the active focal bead (no blur pass) */}
               {isFocal && (
-                <Circle cx={cx} cy={cy} r={r * 1.48}>
-                  <RadialGradient
-                    c={vec(cx, cy)}
-                    r={r * 1.48}
-                    colors={focalGlowColors}
-                    positions={FOCAL_GLOW_POSITIONS}
-                  />
-                </Circle>
+                <>
+                  <Circle cx={cx} cy={cy} r={r * 1.58}>
+                    <RadialGradient
+                      c={vec(cx, cy)}
+                      r={r * 1.58}
+                      colors={focalGlowColors}
+                      positions={FOCAL_GLOW_POSITIONS}
+                    />
+                  </Circle>
+                  {focalRingOpacity > 0.01 && (
+                    <Circle
+                      cx={cx}
+                      cy={cy}
+                      r={r + 3}
+                      style="stroke"
+                      strokeWidth={2.2}
+                      color={isDark ? 'rgba(85, 191, 131, 0.65)' : 'rgba(14, 107, 78, 0.45)'}
+                      opacity={focalRingOpacity}
+                    />
+                  )}
+                </>
               )}
 
               {/* Ultra-fast soft radial drop shadow (zero GPU blur filter overhead) */}
@@ -946,7 +963,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'visible',
+    overflow: 'hidden',
   },
   containerHorizontal: {
     height: STAGE_HEIGHT_HORIZONTAL,
