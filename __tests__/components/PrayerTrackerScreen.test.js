@@ -1,44 +1,23 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import PrayerTrackerScreen from '../../src/screens/PrayerTrackerScreen';
 import { lightTheme } from '../../src/context/ThemeContext';
-import { PRAYER_STATUSES, TIMING_ZONES } from '../../src/utils/prayerTracker';
+import {
+  createDayLog,
+  PRAYER_STATUSES,
+  TIMING_ZONES,
+  TRACKER_MODES,
+} from '../../src/utils/prayerTracker';
 
-const mockToggleFardPrayer = jest.fn();
+const mockSetSelectedDate = jest.fn();
 const mockSetPrayerStatus = jest.fn();
-const mockMoveSelectedDate = jest.fn();
+const mockSetTrackerMode = jest.fn();
+const mockApplyExcusedDay = jest.fn();
 
-let mockDayLog = {
-  date: '2026-12-21',
-  fard: { Fajr: null, Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
-  fardTiming: { Fajr: null, Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
-  sunnah: {
-    FajrBefore: null,
-    DhuhrBefore: null,
-    DhuhrAfter: null,
-    MaghribAfter: null,
-    IshaAfter: null,
-    Duha: null,
-    Tahajjud: null,
-  },
-  witr: null,
-};
-
-let mockSummary = {
-  fardLoggedCount: 0,
-  fardOnTimeCount: 0,
-  fardJamaahCount: 0,
-  fardLateCount: 0,
-  fardMissedCount: 0,
-  fardRemainingCount: 5,
-  fardComplete: false,
-  allOnTime: false,
-  sunnahLoggedCount: 0,
-  sunnahTotalCount: 7,
-  witrLogged: false,
-};
-
-let mockStreak = 3;
+let mockSelectedDate = '2026-12-27';
+let mockTrackerMode = TRACKER_MODES.NORMAL;
+let mockLogsByDate = {};
+let mockStreak = 12;
 
 jest.mock('../../src/context/ThemeContext', () => {
   const actual = jest.requireActual('../../src/context/ThemeContext');
@@ -49,25 +28,31 @@ jest.mock('../../src/context/ThemeContext', () => {
 });
 
 jest.mock('../../src/context/PrayerTrackerContext', () => ({
-  usePrayerTracker: () => ({
-    selectedDate: '2026-12-21',
-    moveSelectedDate: mockMoveSelectedDate,
-    getDayLog: () => mockDayLog,
-    getDailySummary: () => mockSummary,
-    getStreak: () => mockStreak,
-    toggleFardPrayer: mockToggleFardPrayer,
-    setPrayerStatus: mockSetPrayerStatus,
-  }),
+  usePrayerTracker: () => {
+    const { calculateDailySummary, createDayLog: makeLog } = jest.requireActual('../../src/utils/prayerTracker');
+    const getDayLog = (date = mockSelectedDate) => mockLogsByDate[date] || makeLog(date);
+    return {
+      selectedDate: mockSelectedDate,
+      setSelectedDate: mockSetSelectedDate,
+      trackerMode: mockTrackerMode,
+      setTrackerMode: mockSetTrackerMode,
+      applyExcusedDay: mockApplyExcusedDay,
+      getDayLog,
+      getDailySummary: (date = mockSelectedDate) => calculateDailySummary(getDayLog(date)),
+      getStreak: () => mockStreak,
+      setPrayerStatus: mockSetPrayerStatus,
+    };
+  },
 }));
 
 jest.mock('../../src/utils/prayerEngine', () => ({
   calculatePrayerTimes: () => ({
-    Fajr: '06:00',
-    Sunrise: '08:00',
-    Dhuhr: '12:00',
-    Asr: '14:00',
-    Maghrib: '16:00',
-    Isha: '18:00',
+    Fajr: '05:12',
+    Sunrise: '06:48',
+    Dhuhr: '12:04',
+    Asr: '14:03',
+    Maghrib: '15:49',
+    Isha: '17:22',
   }),
 }));
 
@@ -84,6 +69,7 @@ jest.mock('@expo/vector-icons', () => {
   const { Text } = require('react-native');
   return {
     Ionicons: ({ name }) => <Text>{name}</Text>,
+    MaterialCommunityIcons: ({ name }) => <Text>{name}</Text>,
   };
 });
 
@@ -98,118 +84,190 @@ jest.mock('react-native-safe-area-context', () => {
 describe('PrayerTrackerScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockStreak = 3;
-    mockDayLog = {
-      date: '2026-12-21',
-      fard: { Fajr: 'on_time', Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
-      fardTiming: { Fajr: 'early', Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
-      sunnah: {
-        FajrBefore: null,
-        DhuhrBefore: null,
-        DhuhrAfter: null,
-        MaghribAfter: null,
-        IshaAfter: null,
-        Duha: null,
-        Tahajjud: null,
-      },
-      witr: null,
+    mockSelectedDate = '2026-12-27';
+    mockTrackerMode = TRACKER_MODES.NORMAL;
+    mockStreak = 12;
+
+    const todayLog = createDayLog('2026-12-27');
+    todayLog.fard = {
+      Fajr: PRAYER_STATUSES.IN_JAMAAH,
+      Dhuhr: PRAYER_STATUSES.ON_TIME,
+      Asr: null,
+      Maghrib: PRAYER_STATUSES.IN_JAMAAH,
+      Isha: PRAYER_STATUSES.LATE_QADA,
     };
-    mockSummary = {
-      fardLoggedCount: 1,
-      fardOnTimeCount: 1,
-      fardJamaahCount: 0,
-      fardLateCount: 0,
-      fardMissedCount: 0,
-      fardRemainingCount: 4,
-      fardComplete: false,
-      allOnTime: false,
-      sunnahLoggedCount: 0,
-      sunnahTotalCount: 7,
-      witrLogged: false,
+    todayLog.fardTiming = {
+      Fajr: TIMING_ZONES.EARLY,
+      Dhuhr: TIMING_ZONES.EARLY,
+      Asr: null,
+      Maghrib: TIMING_ZONES.EARLY,
+      Isha: null,
+    };
+    todayLog.sunnah.FajrBefore = PRAYER_STATUSES.ON_TIME;
+    todayLog.sunnah.DhuhrBefore = PRAYER_STATUSES.ON_TIME;
+    todayLog.sunnah.DhuhrAfter = PRAYER_STATUSES.ON_TIME;
+    todayLog.sunnah.MaghribAfter = PRAYER_STATUSES.ON_TIME;
+    todayLog.witr = PRAYER_STATUSES.ON_TIME;
+
+    mockLogsByDate = {
+      '2026-12-27': todayLog,
     };
   });
 
-  it('renders header, date bar, countdown pill, scatter score card, and all 5 fard prayers', () => {
-    const now = new Date(2026, 11, 21, 10, 0, 0);
+  it('renders Stitch 1:1 layout: header, countdown pill, golden streak card, 110 / 100 scatter card, 5-day water bowls, courtyard artwork, and fard + night card', () => {
+    const now = new Date(2026, 11, 27, 12, 48, 38); // Asr starts in ~01:14:22
     const { getByText, getByTestId } = render(<PrayerTrackerScreen now={now} />);
 
     expect(getByText('Prayer Tracker')).toBeTruthy();
-    expect(getByText('Streak: 3 days')).toBeTruthy();
-    expect(getByTestId('date-bar')).toBeTruthy();
+    expect(getByTestId('tracker-mode-label').props.children).toBe('Mode');
     expect(getByTestId('tracker-countdown-pill')).toBeTruthy();
+    expect(getByTestId('tracker-countdown-next-prayer').props.children).toBe('Asr');
+    expect(getByTestId('streak-count-num').props.children).toBe(12);
+    expect(getByTestId('streak-progress-dots')).toBeTruthy();
+
     expect(getByTestId('prayer-score-card')).toBeTruthy();
-    expect(getByTestId('prayer-score-value').props.children).toBe(20);
-    expect(getByTestId('summary-count').props.children).toBe('1 / 5 On Time');
-    expect(getByTestId('scatter-dot-Fajr-early')).toBeTruthy();
+    expect(getByTestId('prayer-score-value').props.children).toBe(110);
+    expect(getByText(' / 100')).toBeTruthy();
     ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].forEach((prayer) => {
-      expect(getByTestId(`fard-row-${prayer}`)).toBeTruthy();
+      expect(getByTestId(`scatter-dot-${prayer}`)).toBeTruthy();
+      expect(getByTestId(`fard-circle-${prayer}`)).toBeTruthy();
     });
+
+    // Sunnah golden S badge shown for Fajr, Dhuhr, Maghrib
+    expect(getByTestId('sunnah-badge-Fajr')).toBeTruthy();
+    expect(getByTestId('sunnah-badge-Dhuhr')).toBeTruthy();
+    expect(getByTestId('sunnah-badge-Maghrib')).toBeTruthy();
+
+    // 5-day glass water bowls & Courtyard card
+    expect(getByTestId('five-day-water-strip')).toBeTruthy();
+    expect(getByTestId('water-bowl-2026-12-27')).toBeTruthy();
+    expect(getByTestId('courtyard-card')).toBeTruthy();
+    expect(getByTestId('courtyard-artwork')).toBeTruthy();
+    expect(getByTestId('courtyard-theme-pill')).toBeTruthy();
+
+    // Night strip Witr & Tahajjud
+    expect(getByTestId('night-status-Witr').props.children).toBe('Logged');
+    expect(getByTestId('night-status-Tahajjud').props.children).toBe('Night');
     expect(lightTheme.brandEmerald).toBe('#0E8953');
   });
 
-  it('toggles a fard prayer on tap and logs On Time with timing window + Jamaat or Late/Missed from modal', () => {
-    const now = new Date(2026, 11, 21, 10, 0, 0);
+  it('switches selectedDate when tapping a 5-day water bowl and toggles Witr/Tahajjud', () => {
+    const now = new Date(2026, 11, 27, 12, 48, 0);
     const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
 
-    fireEvent.press(getByTestId('fard-row-Dhuhr'));
-    expect(mockToggleFardPrayer).toHaveBeenCalledWith('2026-12-21', 'Dhuhr');
+    fireEvent.press(getByTestId('water-bowl-2026-12-25'));
+    expect(mockSetSelectedDate).toHaveBeenCalledWith('2026-12-25');
 
-    // Open modal for Dhuhr, select Mid timing + Jamaat toggle, save
-    fireEvent.press(getByTestId('status-chip-Dhuhr'));
-    fireEvent.press(getByTestId(`timing-option-${TIMING_ZONES.MID}`));
-    fireEvent(getByTestId('jamaah-toggle'), 'valueChange', true);
-    fireEvent.press(getByTestId('picker-save-on-time'));
+    fireEvent.press(getByTestId('night-toggle-Witr'));
+    expect(mockSetPrayerStatus).toHaveBeenCalledWith('2026-12-27', 'witr', 'Witr', null);
 
+    fireEvent.press(getByTestId('night-toggle-Tahajjud'));
     expect(mockSetPrayerStatus).toHaveBeenCalledWith(
-      '2026-12-21',
-      'fard',
-      'Dhuhr',
-      PRAYER_STATUSES.IN_JAMAAH,
-      TIMING_ZONES.MID
+      '2026-12-27',
+      'sunnah',
+      'Tahajjud',
+      PRAYER_STATUSES.ON_TIME
+    );
+  });
+
+  it('opens Modal 1 (Log Prayer), toggles Rawatib Before/After, logs direct statuses, and opens Modal 2 (Hour:Minute drum picker)', async () => {
+    const now = new Date(2026, 11, 27, 12, 48, 0);
+    const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
+
+    // Tap Asr circle -> opens Modal 1
+    fireEvent.press(getByTestId('fard-circle-Asr'));
+    expect(getByTestId('log-prayer-modal')).toBeTruthy();
+    expect(getByTestId('log-modal-title').props.children).toBe('Log Asr');
+    expect(getByTestId('log-modal-window').props.children).toBe('Window · 14:03 - 15:49');
+
+    // Toggle Rawatib Before
+    await act(async () => {
+      fireEvent.press(getByTestId('rawatib-before-btn'));
+    });
+    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
+      '2026-12-27',
+      'sunnah',
+      'AsrBefore',
+      PRAYER_STATUSES.ON_TIME
     );
 
-    // Open modal for Asr and mark Missed
-    fireEvent.press(getByTestId('status-chip-Asr'));
-    fireEvent.press(getByTestId(`picker-option-${PRAYER_STATUSES.MISSED}`));
+    // Tap On Time -> transitions to Modal 2 Hour:Minute Drum Picker
+    fireEvent.press(getByTestId('log-option-ontime'));
+    expect(getByTestId('ontime-drum-modal')).toBeTruthy();
+    expect(getByTestId('ontime-picker-title').props.children).toBe('When did you pray Asr?');
+    expect(within(getByTestId('drum-hour-curr')).getByText('14')).toBeTruthy();
+    expect(within(getByTestId('drum-min-curr')).getByText('03')).toBeTruthy();
+
+    // Step minutes +5 -> 14:08, then Log Prayer
+    fireEvent.press(getByTestId('drum-min-next'));
+    expect(within(getByTestId('drum-min-curr')).getByText('08')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(getByTestId('ontime-confirm-btn'));
+    });
     expect(mockSetPrayerStatus).toHaveBeenCalledWith(
-      '2026-12-21',
+      '2026-12-27',
       'fard',
       'Asr',
-      PRAYER_STATUSES.MISSED,
+      PRAYER_STATUSES.ON_TIME,
+      TIMING_ZONES.EARLY,
+      '14:08'
+    );
+
+    // Re-open Asr -> On Time -> "I don't remember" logs On Time with null timestamp
+    fireEvent.press(getByTestId('fard-circle-Asr'));
+    fireEvent.press(getByTestId('log-option-ontime'));
+    await act(async () => {
+      fireEvent.press(getByTestId('ontime-unknown-btn'));
+    });
+    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
+      '2026-12-27',
+      'fard',
+      'Asr',
+      PRAYER_STATUSES.ON_TIME,
+      TIMING_ZONES.MID,
+      null
+    );
+
+    // Re-open Asr -> In Masjid logs directly
+    fireEvent.press(getByTestId('fard-circle-Asr'));
+    await act(async () => {
+      fireEvent.press(getByTestId('log-option-masjid'));
+    });
+    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
+      '2026-12-27',
+      'fard',
+      'Asr',
+      PRAYER_STATUSES.IN_JAMAAH,
+      null,
       null
     );
   });
 
+  it('opens Tracker Mode sheet and handles Travel (Qasr) and Excused Pause', async () => {
+    const now = new Date(2026, 11, 27, 12, 48, 0);
+    const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
+
+    fireEvent.press(getByTestId('tracker-mode-btn'));
+    expect(getByTestId('tracker-mode-modal')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(getByTestId('mode-option-travel'));
+    });
+    expect(mockSetTrackerMode).toHaveBeenCalledWith(TRACKER_MODES.TRAVEL);
+
+    fireEvent.press(getByTestId('tracker-mode-btn'));
+    await act(async () => {
+      fireEvent.press(getByTestId('mode-option-excused'));
+    });
+    expect(mockApplyExcusedDay).toHaveBeenCalledWith('2026-12-27');
+  });
+
   it('shows urgency banner when active prayer has less than 30 minutes left and is unlogged', () => {
-    const now = new Date(2026, 11, 21, 13, 45, 0); // 15m before Asr (14:00)
+    // Asr window is 14:03 - 15:49 and Asr is unlogged; 15:34 = 15m left
+    const now = new Date(2026, 11, 27, 15, 34, 0);
     const { getByTestId, getByText } = render(<PrayerTrackerScreen now={now} />);
 
     expect(getByTestId('urgency-banner')).toBeTruthy();
-    expect(getByText('Dhuhr ends in 15m')).toBeTruthy();
-  });
-
-  it('expands collapsible Sunnah & Witr section and toggles items', () => {
-    const now = new Date(2026, 11, 21, 10, 0, 0);
-    const { getByTestId, queryByTestId } = render(<PrayerTrackerScreen now={now} />);
-
-    expect(queryByTestId('sunnah-row-FajrBefore')).toBeNull();
-    fireEvent.press(getByTestId('sunnah-toggle'));
-    expect(getByTestId('sunnah-row-FajrBefore')).toBeTruthy();
-
-    fireEvent.press(getByTestId('sunnah-row-FajrBefore'));
-    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
-      '2026-12-21',
-      'sunnah',
-      'FajrBefore',
-      PRAYER_STATUSES.ON_TIME
-    );
-
-    fireEvent.press(getByTestId('witr-row'));
-    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
-      '2026-12-21',
-      'witr',
-      'Witr',
-      PRAYER_STATUSES.ON_TIME
-    );
+    expect(getByText('Asr ends in 15m')).toBeTruthy();
   });
 });

@@ -1,90 +1,108 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { MosqueContext } from '../context/MosqueContext';
 import { usePrayerTracker } from '../context/PrayerTrackerContext';
 import { calculatePrayerTimes } from '../utils/prayerEngine';
 import {
+  COURTYARD_THEMES,
   FARD_PRAYERS,
   PRAYER_STATUSES,
-  SUNNAH_PRAYERS,
   TIMING_ZONES,
+  TRACKER_MODES,
   calculateDailyScore,
+  diffDays,
+  getCourtyardStage,
+  getCourtyardThemeForDate,
+  getDotPositionRatio,
+  getFiveDayWindow,
   getLocalDateKey,
+  getPrayerWindows,
+  getSunnahKey,
+  getTimingZoneFromTime,
   getUrgentPrayer,
-  isOnTimeStatus,
+  hasPrayerSunnah,
+  minutesToTime,
+  timeToMinutes,
 } from '../utils/prayerTracker';
 
 const DEFAULT_COORDS = { latitude: 51.5074, longitude: -0.1278 };
+const SCATTER_HEIGHT = 136;
+const DOT_SIZE = 15;
 
-const STATUS_META = {
+// Static require map so Metro bundles all 12 transparent 3D courtyard PNGs cleanly
+const COURTYARD_IMAGES = {
+  minA: [
+    require('../../assets/courtyard/courtyard_minA_s0_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s1_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s2_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s3_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s4_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s5_transparent.png'),
+  ],
+  minB: [
+    require('../../assets/courtyard/courtyard_minB_s0_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s1_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s2_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s3_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s4_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s5_transparent.png'),
+  ],
+};
+
+const STATUS_VISUALS = {
+  [PRAYER_STATUSES.IN_JAMAAH]: {
+    label: 'In Masjid',
+    subtitle: 'Mosque congregation',
+    bg: '#0E6B4E',
+    dotFill: '#0E6B4E',
+    iconSet: 'mci',
+    iconName: 'mosque',
+  },
   [PRAYER_STATUSES.ON_TIME]: {
     label: 'On Time',
-    shortLabel: 'On Time',
-    icon: 'checkmark-circle',
-    color: '#0E8953',
-  },
-  [PRAYER_STATUSES.IN_JAMAAH]: {
-    label: 'In Jamaat',
-    shortLabel: 'Jamaat',
-    icon: 'people',
-    color: '#059669',
+    subtitle: 'Within prayer window',
+    bg: '#15803D',
+    dotFill: '#15803D',
+    iconSet: 'ion',
+    iconName: 'checkmark-circle-outline',
   },
   [PRAYER_STATUSES.LATE_QADA]: {
-    label: 'Late',
-    shortLabel: 'Late',
-    icon: 'time',
-    color: '#D97706',
+    label: 'Late (Qada)',
+    subtitle: 'Made up after window',
+    bg: '#B45309',
+    dotFill: '#B45309',
+    iconSet: 'mci',
+    iconName: 'history',
   },
   [PRAYER_STATUSES.MISSED]: {
     label: 'Missed',
-    shortLabel: 'Missed',
-    icon: 'close-circle',
-    color: '#DC2626',
+    subtitle: 'Not prayed',
+    bg: '#BA1A1A',
+    dotFill: '#BA1A1A',
+    iconSet: 'ion',
+    iconName: 'close-circle-outline',
   },
-};
-
-const TIMING_ZONE_OPTIONS = [
-  { key: TIMING_ZONES.EARLY, label: 'Early', color: '#10B981' },
-  { key: TIMING_ZONES.MID, label: 'Mid', color: '#0EA5E9' },
-  { key: TIMING_ZONES.CLOSE, label: 'Close', color: '#F59E0B' },
-];
-
-const SCATTER_ROWS = [
-  { key: TIMING_ZONES.EARLY, label: 'Early', tintLight: 'rgba(16, 185, 129, 0.10)', tintDark: 'rgba(16, 185, 129, 0.14)', dotColor: '#10B981' },
-  { key: TIMING_ZONES.MID, label: 'Mid', tintLight: 'rgba(14, 165, 233, 0.10)', tintDark: 'rgba(14, 165, 233, 0.14)', dotColor: '#0EA5E9' },
-  { key: TIMING_ZONES.CLOSE, label: 'Close', tintLight: 'rgba(245, 158, 11, 0.10)', tintDark: 'rgba(245, 158, 11, 0.14)', dotColor: '#F59E0B' },
-  { key: 'late_missed', label: 'Late / 0', tintLight: 'rgba(239, 68, 68, 0.08)', tintDark: 'rgba(239, 68, 68, 0.12)', dotColor: '#EA580C' },
-];
-
-const SUNNAH_LABELS = {
-  FajrBefore: '2 Before Fajr',
-  DhuhrBefore: '4 Before Dhuhr',
-  DhuhrAfter: '2 After Dhuhr',
-  MaghribAfter: '2 After Maghrib',
-  IshaAfter: '2 After Isha',
-  Duha: 'Duha',
-  Tahajjud: 'Tahajjud',
-};
-
-const parseTimeToMinutes = (timeString) => {
-  if (!timeString) return 0;
-  const timeStr = String(timeString).split(' ')[0];
-  if (!timeStr || !timeStr.includes(':')) return 0;
-  const [h, m] = timeStr.split(':').map(Number);
-  return Number.isNaN(h) || Number.isNaN(m) ? 0 : h * 60 + m;
+  [PRAYER_STATUSES.EXCUSED_TRAVEL]: {
+    label: 'Exempt',
+    subtitle: 'Streak preserved',
+    bg: '#6B7280',
+    dotFill: '#6B7280',
+    iconSet: 'ion',
+    iconName: 'moon-outline',
+  },
 };
 
 const parseTimeToDate = (timeStr, baseDate = new Date()) => {
@@ -122,84 +140,27 @@ const getActivePrayerWindow = (times, now = new Date()) => {
   return null;
 };
 
-const getInterpolatedCountdownColors = (diffSecs) => {
-  const GreenStart = [5, 150, 105];
-  const GreenEnd = [4, 120, 87];
-  const YellowStart = [217, 119, 6];
-  const YellowEnd = [180, 83, 9];
-  const RedStart = [220, 38, 38];
-  const RedEnd = [153, 27, 27];
-
-  const interpolate = (c1, c2, p) => [
-    Math.round(c1[0] * (1 - p) + c2[0] * p),
-    Math.round(c1[1] * (1 - p) + c2[1] * p),
-    Math.round(c1[2] * (1 - p) + c2[2] * p),
-  ];
-
-  let startRgb;
-  let endRgb;
-  if (diffSecs >= 4500) {
-    startRgb = GreenStart;
-    endRgb = GreenEnd;
-  } else if (diffSecs > 3600) {
-    const p = (diffSecs - 3600) / 900;
-    startRgb = interpolate(YellowStart, GreenStart, p);
-    endRgb = interpolate(YellowEnd, GreenEnd, p);
-  } else if (diffSecs > 2700) {
-    startRgb = YellowStart;
-    endRgb = YellowEnd;
-  } else if (diffSecs > 1800) {
-    const p = (diffSecs - 1800) / 900;
-    startRgb = interpolate(RedStart, YellowStart, p);
-    endRgb = interpolate(RedEnd, YellowEnd, p);
-  } else {
-    startRgb = RedStart;
-    endRgb = RedEnd;
-  }
-
-  return [
-    `rgb(${startRgb[0]}, ${startRgb[1]}, ${startRgb[2]})`,
-    `rgb(${endRgb[0]}, ${endRgb[1]}, ${endRgb[2]})`,
-  ];
-};
-
 const getNextPrayerCountdown = (times, now) => {
   if (!times) return null;
 
-  const currentMs = now.getHours() * 60 + now.getMinutes();
-  const fajrMs = parseTimeToMinutes(times.Fajr);
-  const dhuhrMs = parseTimeToMinutes(times.Dhuhr);
-  const asrMs = parseTimeToMinutes(times.Asr);
-  const maghribMs = parseTimeToMinutes(times.Maghrib);
-  const ishaMs = parseTimeToMinutes(times.Isha);
+  const currentMins = now.getHours() * 60 + now.getMinutes();
+  const schedule = [
+    { name: 'Fajr', mins: timeToMinutes(times.Fajr) },
+    { name: 'Dhuhr', mins: timeToMinutes(times.Dhuhr) },
+    { name: 'Asr', mins: timeToMinutes(times.Asr) },
+    { name: 'Maghrib', mins: timeToMinutes(times.Maghrib) },
+    { name: 'Isha', mins: timeToMinutes(times.Isha) },
+  ];
 
-  let nextName = 'Fajr';
-  let nextMs = fajrMs;
+  let next = schedule.find((item) => currentMins < item.mins);
   let isTomorrow = false;
-
-  if (currentMs < fajrMs) {
-    nextName = 'Fajr';
-    nextMs = fajrMs;
-  } else if (currentMs < dhuhrMs) {
-    nextName = 'Dhuhr';
-    nextMs = dhuhrMs;
-  } else if (currentMs < asrMs) {
-    nextName = 'Asr';
-    nextMs = asrMs;
-  } else if (currentMs < maghribMs) {
-    nextName = 'Maghrib';
-    nextMs = maghribMs;
-  } else if (currentMs < ishaMs) {
-    nextName = 'Isha';
-    nextMs = ishaMs;
-  } else {
-    nextName = 'Fajr';
-    nextMs = fajrMs;
+  if (!next) {
+    next = schedule[0];
     isTomorrow = true;
   }
 
   const target = new Date(now);
-  target.setHours(Math.floor(nextMs / 60), nextMs % 60, 0, 0);
+  target.setHours(Math.floor(next.mins / 60), next.mins % 60, 0, 0);
   if (isTomorrow) {
     target.setDate(target.getDate() + 1);
   }
@@ -211,23 +172,32 @@ const getNextPrayerCountdown = (times, now) => {
   const pad = (num) => String(num).padStart(2, '0');
 
   return {
-    nextName,
+    nextName: next.name,
     hours: pad(Math.floor(diffSecs / 3600)),
     mins: pad(Math.floor((diffSecs % 3600) / 60)),
     secs: pad(diffSecs % 60),
-    gradientColors: getInterpolatedCountdownColors(diffSecs),
   };
 };
 
-const formatDisplayDate = (dateKey, isToday) => {
+const formatHeaderDate = (dateKey) => {
   const [year, month, day] = dateKey.split('-').map(Number);
   const dateObj = new Date(year, month - 1, day, 12, 0, 0);
-  const formatted = dateObj.toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
-  return isToday ? `Today · ${formatted}` : formatted;
+  const weekday = dateObj.toLocaleDateString('en-GB', { weekday: 'short' });
+  const monthShort = dateObj.toLocaleDateString('en-GB', { month: 'short' });
+  return `${weekday}, ${day} ${monthShort}`;
+};
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+const renderStatusGlyph = (status, size, color) => {
+  const visual = status ? STATUS_VISUALS[status] : null;
+  if (!visual) {
+    return <Ionicons name="add" size={size} color={color} />;
+  }
+  if (visual.iconSet === 'mci') {
+    return <MaterialCommunityIcons name={visual.iconName} size={size} color={color} />;
+  }
+  return <Ionicons name={visual.iconName} size={size} color={color} />;
 };
 
 export default function PrayerTrackerScreen({
@@ -240,19 +210,25 @@ export default function PrayerTrackerScreen({
   const mosqueContext = useContext(MosqueContext);
   const {
     selectedDate,
-    moveSelectedDate,
+    setSelectedDate,
+    trackerMode = TRACKER_MODES.NORMAL,
+    setTrackerMode,
+    applyExcusedDay,
     getDayLog,
     getDailySummary,
     getStreak,
     setPrayerStatus,
-    toggleFardPrayer,
   } = usePrayerTracker();
 
-  const [sunnahExpanded, setSunnahExpanded] = useState(false);
-  const [pickerTarget, setPickerTarget] = useState(null);
-  const [selectedTiming, setSelectedTiming] = useState(TIMING_ZONES.EARLY);
-  const [jamaahEnabled, setJamaahEnabled] = useState(false);
   const [liveTime, setLiveTime] = useState(() => nowProp || new Date());
+  const [pageOffset, setPageOffset] = useState(0);
+  const [themeOverrideKey, setThemeOverrideKey] = useState(null);
+
+  // Modal state: single modal for Log Prayer <-> On Time Drum Picker to avoid nested Modal issues on iOS
+  const [activePrayer, setActivePrayer] = useState(null);
+  const [modalStep, setModalStep] = useState('log'); // 'log' | 'ontime'
+  const [drumMins, setDrumMins] = useState(14 * 60 + 3);
+  const [modeModalVisible, setModeModalVisible] = useState(false);
 
   useEffect(() => {
     if (nowProp) {
@@ -266,21 +242,46 @@ export default function PrayerTrackerScreen({
   }, [nowProp]);
 
   const now = nowProp || liveTime;
-  const activeLat = latitude ?? mosqueContext?.userLocation?.coords?.latitude ?? DEFAULT_COORDS.latitude;
-  const activeLng = longitude ?? mosqueContext?.userLocation?.coords?.longitude ?? DEFAULT_COORDS.longitude;
+  const activeLat =
+    latitude ?? mosqueContext?.userLocation?.coords?.latitude ?? DEFAULT_COORDS.latitude;
+  const activeLng =
+    longitude ?? mosqueContext?.userLocation?.coords?.longitude ?? DEFAULT_COORDS.longitude;
 
   const todayKey = getLocalDateKey(now);
   const isToday = selectedDate === todayKey;
+
+  // Keep 5-day pagination aligned if selectedDate moves outside visible page
+  useEffect(() => {
+    const daysBehindToday = diffDays(selectedDate, todayKey);
+    if (daysBehindToday >= 0) {
+      const neededPage = -Math.floor(daysBehindToday / 5);
+      setPageOffset((prev) => (prev === neededPage ? prev : neededPage));
+    }
+  }, [selectedDate, todayKey]);
 
   const prayerTimes = useMemo(
     () => calculatePrayerTimes(activeLat, activeLng, now),
     [activeLat, activeLng, now]
   );
 
+  const prayerWindows = useMemo(() => getPrayerWindows(prayerTimes), [prayerTimes]);
+
   const dayLog = getDayLog(selectedDate);
   const summary = getDailySummary(selectedDate);
   const score = useMemo(() => calculateDailyScore(dayLog), [dayLog]);
   const streak = getStreak(selectedDate);
+  const courtyardStage = useMemo(() => getCourtyardStage(dayLog), [dayLog]);
+
+  const defaultCourtyardTheme = useMemo(
+    () => getCourtyardThemeForDate(selectedDate),
+    [selectedDate]
+  );
+  const courtyardTheme = useMemo(() => {
+    if (!themeOverrideKey) return defaultCourtyardTheme;
+    return COURTYARD_THEMES.find((t) => t.key === themeOverrideKey) || defaultCourtyardTheme;
+  }, [themeOverrideKey, defaultCourtyardTheme]);
+
+  const courtyardSource = COURTYARD_IMAGES[courtyardTheme.key][courtyardStage];
 
   const countdown = useMemo(
     () => getNextPrayerCountdown(prayerTimes, now),
@@ -304,50 +305,175 @@ export default function PrayerTrackerScreen({
     );
   }, [activeWindow, dayLog.fard, now]);
 
+  const fiveDays = useMemo(
+    () => getFiveDayWindow(todayKey, pageOffset),
+    [todayKey, pageOffset]
+  );
+
   const isDark = theme.mode === 'dark';
+  const styles = useMemo(() => createStyles(isDark), [isDark]);
 
-  const handleOpenPicker = (prayer) => {
-    const currentStatus = dayLog.fard?.[prayer];
-    const currentTiming = dayLog.fardTiming?.[prayer] || TIMING_ZONES.EARLY;
-    setSelectedTiming(currentTiming);
-    setJamaahEnabled(currentStatus === PRAYER_STATUSES.IN_JAMAAH);
-    setPickerTarget({ group: 'fard', prayer });
+  const modePillLabel =
+    trackerMode === TRACKER_MODES.TRAVEL
+      ? 'Qasr'
+      : trackerMode === TRACKER_MODES.EXCUSED
+        ? 'Paused'
+        : 'Mode';
+
+  const handleOpenLogModal = (prayer) => {
+    setActivePrayer(prayer);
+    setModalStep('log');
   };
 
-  const handleSaveOnTime = async () => {
-    if (!pickerTarget) return;
-    const status = jamaahEnabled ? PRAYER_STATUSES.IN_JAMAAH : PRAYER_STATUSES.ON_TIME;
-    await setPrayerStatus(selectedDate, 'fard', pickerTarget.prayer, status, selectedTiming);
-    setPickerTarget(null);
+  const handleClosePrayerModal = () => {
+    setActivePrayer(null);
+    setModalStep('log');
   };
 
-  const handleSelectDirectStatus = async (status) => {
-    if (!pickerTarget) return;
-    await setPrayerStatus(selectedDate, 'fard', pickerTarget.prayer, status, null);
-    setPickerTarget(null);
+  const handleSelectFardStatus = async (status) => {
+    if (!activePrayer) return;
+    await setPrayerStatus(selectedDate, 'fard', activePrayer, status, null, null);
+    handleClosePrayerModal();
   };
 
-  const handleToggleSunnah = async (prayer) => {
-    const current = dayLog.sunnah?.[prayer];
+  const handleOpenOntimePicker = () => {
+    if (!activePrayer) return;
+    const win = prayerWindows[activePrayer];
+    const startM = timeToMinutes(win.start);
+    const endM = Math.max(startM, timeToMinutes(win.end));
+    const existingTime = dayLog.fardLoggedTime?.[activePrayer];
+    let initialM = startM;
+    if (existingTime) {
+      initialM = Math.max(startM, Math.min(endM, timeToMinutes(existingTime)));
+    } else if (isToday) {
+      const nowMinus5 = now.getHours() * 60 + now.getMinutes() - 5;
+      if (nowMinus5 >= startM && nowMinus5 <= endM) {
+        initialM = nowMinus5;
+      }
+    }
+    setDrumMins(initialM);
+    setModalStep('ontime');
+  };
+
+  const activePrayerWindow = activePrayer ? prayerWindows[activePrayer] : null;
+  const activeStartM = activePrayerWindow ? timeToMinutes(activePrayerWindow.start) : 0;
+  const activeEndM = activePrayerWindow
+    ? Math.max(activeStartM, timeToMinutes(activePrayerWindow.end))
+    : 1439;
+
+  const clampToActiveWindow = (mins) => Math.max(activeStartM, Math.min(activeEndM, mins));
+
+  const handleStepHour = (delta) => {
+    setDrumMins((prev) => clampToActiveWindow(prev + delta * 60));
+  };
+
+  const handleStepMin = (delta) => {
+    setDrumMins((prev) => clampToActiveWindow(prev + delta));
+  };
+
+  const handleConfirmOntime = async () => {
+    if (!activePrayer || !activePrayerWindow) return;
+    const loggedTime = minutesToTime(drumMins);
+    const zone = getTimingZoneFromTime(
+      loggedTime,
+      activePrayerWindow.start,
+      activePrayerWindow.end
+    );
+    await setPrayerStatus(selectedDate, 'fard', activePrayer, PRAYER_STATUSES.ON_TIME, zone, loggedTime);
+    handleClosePrayerModal();
+  };
+
+  const handleOntimeUnknown = async () => {
+    if (!activePrayer) return;
+    await setPrayerStatus(
+      selectedDate,
+      'fard',
+      activePrayer,
+      PRAYER_STATUSES.ON_TIME,
+      TIMING_ZONES.MID,
+      null
+    );
+    handleClosePrayerModal();
+  };
+
+  const handleToggleRawatib = async (position) => {
+    if (!activePrayer) return;
+    const sunnahKey = getSunnahKey(activePrayer, position);
+    const currentlyLogged = Boolean(dayLog.sunnah?.[sunnahKey]);
     await setPrayerStatus(
       selectedDate,
       'sunnah',
-      prayer,
-      current ? null : PRAYER_STATUSES.ON_TIME
+      sunnahKey,
+      currentlyLogged ? null : PRAYER_STATUSES.ON_TIME
     );
   };
 
   const handleToggleWitr = async () => {
-    const current = dayLog.witr;
+    const currentlyLogged = Boolean(dayLog.witr);
     await setPrayerStatus(
       selectedDate,
       'witr',
       'Witr',
-      current ? null : PRAYER_STATUSES.ON_TIME
+      currentlyLogged ? null : PRAYER_STATUSES.ON_TIME
     );
   };
 
-  const styles = createStyles(theme, isDark);
+  const handleToggleTahajjud = async () => {
+    const currentlyLogged = Boolean(dayLog.sunnah?.Tahajjud);
+    await setPrayerStatus(
+      selectedDate,
+      'sunnah',
+      'Tahajjud',
+      currentlyLogged ? null : PRAYER_STATUSES.ON_TIME
+    );
+  };
+
+  const handleToggleTravelMode = async () => {
+    const nextMode =
+      trackerMode === TRACKER_MODES.TRAVEL ? TRACKER_MODES.NORMAL : TRACKER_MODES.TRAVEL;
+    await setTrackerMode?.(nextMode);
+    setModeModalVisible(false);
+  };
+
+  const handleToggleExcusedMode = async () => {
+    if (trackerMode === TRACKER_MODES.EXCUSED) {
+      await setTrackerMode?.(TRACKER_MODES.NORMAL);
+    } else if (applyExcusedDay) {
+      await applyExcusedDay(selectedDate);
+    } else {
+      await setTrackerMode?.(TRACKER_MODES.EXCUSED);
+    }
+    setModeModalVisible(false);
+  };
+
+  const handleCycleCourtyardTheme = () => {
+    const nextTheme =
+      courtyardTheme.key === COURTYARD_THEMES[0].key
+        ? COURTYARD_THEMES[1].key
+        : COURTYARD_THEMES[0].key;
+    setThemeOverrideKey(nextTheme);
+  };
+
+  const drumHour = Math.floor(drumMins / 60);
+  const drumMinute = drumMins % 60;
+  const startHour = Math.floor(activeStartM / 60);
+  const endHour = Math.floor(activeEndM / 60);
+  const prevHourText = drumHour > startHour ? pad2(drumHour - 1) : '—';
+  const nextHourText = drumHour < endHour ? pad2(drumHour + 1) : '—';
+  const prevMinText = pad2((drumMinute - 5 + 60) % 60);
+  const nextMinText = pad2((drumMinute + 5) % 60);
+
+  const activeBeforeLogged = activePrayer
+    ? Boolean(dayLog.sunnah?.[getSunnahKey(activePrayer, 'before')])
+    : false;
+  const activeAfterLogged = activePrayer
+    ? Boolean(dayLog.sunnah?.[getSunnahKey(activePrayer, 'after')])
+    : false;
+  const activeStatus = activePrayer ? dayLog.fard?.[activePrayer] : null;
+
+  const courtyardTitle = isToday
+    ? "Today's Courtyard"
+    : `${formatHeaderDate(selectedDate)} Courtyard`;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -355,9 +481,9 @@ export default function PrayerTrackerScreen({
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
+        {/* 1. Compact Header */}
         <View style={styles.headerRow}>
-          <View style={styles.headerTitleWrap}>
+          <View style={styles.headerLeft}>
             {navigation?.canGoBack?.() ? (
               <TouchableOpacity
                 onPress={() => navigation.goBack()}
@@ -365,464 +491,968 @@ export default function PrayerTrackerScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Go back"
               >
-                <Ionicons name="chevron-back" size={22} color={theme.text} />
+                <Ionicons
+                  name="chevron-back"
+                  size={20}
+                  color={isDark ? '#FAF9F6' : '#0B2E20'}
+                />
               </TouchableOpacity>
             ) : null}
-            <Text style={styles.headerTitle}>Prayer Tracker</Text>
-          </View>
-
-          <View style={styles.streakPill} testID="streak-pill">
-            <Ionicons name="flame" size={14} color={theme.brandForestInk} />
-            <Text style={styles.streakText}>
-              {`Streak: ${streak} ${streak === 1 ? 'day' : 'days'}`}
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              Prayer Tracker
+            </Text>
+            <Text style={styles.headerDate} testID="header-date-label" numberOfLines={1}>
+              {formatHeaderDate(selectedDate)}
             </Text>
           </View>
-        </View>
-
-        {/* Date Bar (kept separate from the header title) */}
-        <View style={styles.dateBar} testID="date-bar">
-          <TouchableOpacity
-            testID="date-prev-btn"
-            style={styles.dateNavBtn}
-            onPress={() => moveSelectedDate?.(-1)}
-            accessibilityRole="button"
-            accessibilityLabel="Previous day"
-          >
-            <Ionicons name="chevron-back" size={16} color={theme.text} />
-          </TouchableOpacity>
-
-          <Text style={styles.dateBarLabel} testID="date-bar-label">
-            {formatDisplayDate(selectedDate, isToday)}
-          </Text>
 
           <TouchableOpacity
-            testID="date-next-btn"
-            style={[styles.dateNavBtn, isToday && styles.dateNavBtnDisabled]}
-            onPress={() => !isToday && moveSelectedDate?.(1)}
-            disabled={isToday}
+            testID="tracker-mode-btn"
+            style={[
+              styles.modePill,
+              trackerMode !== TRACKER_MODES.NORMAL && styles.modePillActive,
+            ]}
+            onPress={() => setModeModalVisible(true)}
             accessibilityRole="button"
-            accessibilityLabel="Next day"
+            accessibilityLabel="Open Travel and Excused Pause Menu"
           >
-            <Ionicons name="chevron-forward" size={16} color={theme.text} />
+            <Ionicons
+              name="moon-outline"
+              size={14}
+              color={
+                trackerMode !== TRACKER_MODES.NORMAL
+                  ? isDark
+                    ? '#55BF83'
+                    : '#0E6B4E'
+                  : isDark
+                    ? '#A4ABA5'
+                    : '#3E4A41'
+              }
+            />
+            <Text
+              style={[
+                styles.modePillText,
+                trackerMode !== TRACKER_MODES.NORMAL && styles.modePillTextActive,
+              ]}
+              testID="tracker-mode-label"
+            >
+              {modePillLabel}
+            </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Home Countdown Widget in Rounded Pill Shell */}
-        {countdown ? (
-          <View style={styles.countdownPillShell} testID="tracker-countdown-pill">
+        {/* 2. Hero Strip: Dark Botanical Emerald Countdown Pill + Warm Golden Streak Card */}
+        <View style={styles.heroRow}>
+          {countdown ? (
             <LinearGradient
-              colors={countdown.gradientColors}
+              colors={isDark ? ['#163B2C', '#1E543E'] : ['#064E3B', '#0E6B4E']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={styles.countdownCard}
+              style={styles.countdownPill}
+              testID="tracker-countdown-pill"
             >
-              <LinearGradient
-                colors={['rgba(15, 23, 42, 0.75)', 'rgba(15, 23, 42, 0.15)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={StyleSheet.absoluteFill}
-              />
-              <View style={styles.countdownRow}>
-                <View style={styles.countdownTextCol}>
-                  <Text
-                    style={styles.countdownNextName}
-                    testID="tracker-countdown-next-prayer"
-                    numberOfLines={1}
-                  >
-                    {countdown.nextName}{' '}
-                    <Text style={styles.countdownStartsIn}>starts in</Text>
-                  </Text>
-                </View>
+              <View style={styles.countdownTitleCol}>
+                <Text
+                  style={styles.countdownPrayerName}
+                  testID="tracker-countdown-next-prayer"
+                  numberOfLines={1}
+                >
+                  {countdown.nextName}
+                </Text>
+                <Text style={styles.countdownSubLabel} numberOfLines={1}>
+                  starts in
+                </Text>
+              </View>
 
-                <View style={styles.countdownGrid}>
-                  <View style={styles.countdownBox}>
-                    <View style={styles.digitBg}>
-                      <Text style={styles.digitText}>{countdown.hours}</Text>
+              <View style={styles.countdownCirclesRow}>
+                {[
+                  { value: countdown.hours, unit: 'HRS' },
+                  { value: countdown.mins, unit: 'MIN' },
+                  { value: countdown.secs, unit: 'SEC' },
+                ].map((unitItem) => (
+                  <View key={unitItem.unit} style={styles.countdownUnitCol}>
+                    <View style={styles.countdownCircle}>
+                      <Text style={styles.countdownDigits}>{unitItem.value}</Text>
                     </View>
-                    <Text style={styles.countdownLabel}>HOURS</Text>
+                    <Text style={styles.countdownUnitLabel}>{unitItem.unit}</Text>
                   </View>
-
-                  <View style={styles.countdownBox}>
-                    <View style={styles.digitBg}>
-                      <Text style={styles.digitText}>{countdown.mins}</Text>
-                    </View>
-                    <Text style={styles.countdownLabel}>MINS</Text>
-                  </View>
-
-                  <View style={styles.countdownBox}>
-                    <View style={styles.digitBg}>
-                      <Text style={styles.digitText}>{countdown.secs}</Text>
-                    </View>
-                    <Text style={styles.countdownLabel}>SECS</Text>
-                  </View>
-                </View>
+                ))}
               </View>
             </LinearGradient>
-          </View>
-        ) : null}
+          ) : null}
 
-        {/* Prayer Score Scatter Card */}
-        <View style={styles.scoreCard} testID="prayer-score-card">
-          <View style={styles.scoreHeader}>
-            <View>
-              <Text style={styles.scoreEyebrow}>PRAYER SCORE</Text>
-              <View style={styles.scoreValueRow}>
-                <Text style={styles.scoreValue} testID="prayer-score-value">
-                  {score.totalScore}
+          <LinearGradient
+            colors={
+              isDark
+                ? ['#2A2111', '#3A2A10', '#4A3512']
+                : ['#FFFDF5', '#FEF3C7', '#FDE68A']
+            }
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.streakCard}
+            testID="streak-pill"
+          >
+            <View style={styles.streakTopRow}>
+              <LinearGradient
+                colors={['#F59E0B', '#D97706']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.streakFlameCircle}
+              >
+                <Ionicons name="flame" size={16} color="#FFFFFF" />
+              </LinearGradient>
+
+              <View style={styles.streakCountCol}>
+                <Text style={styles.streakCountNum} testID="streak-count-num">
+                  {streak}
                 </Text>
-                <Text style={styles.scoreUnit}>pts</Text>
+                <Text style={styles.streakCountLabel}>DAYS</Text>
               </View>
             </View>
 
-            <View style={styles.scoreBadgesCol}>
-              <View style={styles.scoreSummaryPill}>
-                <Text style={styles.scoreSummaryText} testID="summary-count">
-                  {`${summary.fardOnTimeCount} / 5 On Time`}
-                </Text>
-              </View>
-              {score.bonusPoints > 0 ? (
-                <View style={styles.bonusPill} testID="score-bonus-pill">
-                  <Text style={styles.bonusPillText}>
-                    {`+${score.bonusPoints} bonus`}
-                  </Text>
-                </View>
-              ) : null}
+            <View style={styles.streakDotsRow} testID="streak-progress-dots">
+              {FARD_PRAYERS.map((prayer, idx) => {
+                const filled = idx < summary.fardStreakSafeCount;
+                return (
+                  <View
+                    key={`sdot-${prayer}`}
+                    style={[
+                      styles.streakDot,
+                      filled ? styles.streakDotFilled : styles.streakDotEmpty,
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          </LinearGradient>
+        </View>
+
+        {/* 3. Card 2: PRAYER SCORE Atmospheric Gradient Scatter Card */}
+        <View style={styles.card} testID="prayer-score-card">
+          <View style={styles.scoreHeaderRow}>
+            <Text style={styles.scoreTitle}>PRAYER SCORE</Text>
+            <View style={styles.scoreValueWrap}>
+              <Text style={styles.scoreNum} testID="prayer-score-value">
+                {score.totalScore}
+              </Text>
+              <Text style={styles.scoreOutOf}> / 100</Text>
             </View>
           </View>
 
           {urgentPrayer ? (
             <View style={styles.urgencyBanner} testID="urgency-banner">
-              <Ionicons name="alert-circle" size={15} color={isDark ? '#FEF3C7' : '#92400E'} />
+              <Ionicons
+                name="alert-circle"
+                size={14}
+                color={isDark ? '#FDE68A' : '#92400E'}
+              />
               <Text style={styles.urgencyBannerText}>
                 {`${urgentPrayer.name} ends in ${urgentPrayer.minutesRemaining}m`}
               </Text>
             </View>
           ) : null}
 
-          {/* 3 On-Time Zones + Late/Missed Scatter Graph */}
-          <View style={styles.scatterGrid} testID="prayer-scatter-graph">
-            {SCATTER_ROWS.map((row) => (
-              <View
-                key={row.key}
-                style={[
-                  styles.scatterBand,
-                  { backgroundColor: isDark ? row.tintDark : row.tintLight },
-                ]}
-              >
-                <Text style={styles.scatterYLabel}>{row.label}</Text>
-                <View style={styles.scatterColumns}>
-                  {FARD_PRAYERS.map((prayer) => {
-                    const status = dayLog.fard?.[prayer];
-                    const timing = dayLog.fardTiming?.[prayer] || TIMING_ZONES.EARLY;
-                    const isJamaah = status === PRAYER_STATUSES.IN_JAMAAH;
+          <View style={styles.scatterWrap} testID="prayer-scatter-graph">
+            <LinearGradient
+              colors={
+                isDark
+                  ? [
+                      'rgba(85, 191, 131, 0.26)',
+                      'rgba(21, 128, 61, 0.14)',
+                      'rgba(25, 28, 31, 0.36)',
+                      'rgba(245, 158, 11, 0.18)',
+                      'rgba(186, 26, 26, 0.14)',
+                    ]
+                  : [
+                      'rgba(14, 107, 78, 0.24)',
+                      '#EDF6F0',
+                      '#F5FAF7',
+                      'rgba(245, 158, 11, 0.18)',
+                      'rgba(186, 26, 26, 0.08)',
+                    ]
+              }
+              locations={[0, 0.28, 0.54, 0.80, 1]}
+              style={styles.scatterCanvas}
+            >
+              {/* Subtle horizontal dashed threshold lines */}
+              <View style={[styles.scatterThresholdLine, { top: 36 }]} />
+              <View style={[styles.scatterThresholdLineSubtle, { top: 88 }]} />
 
-                    let showDot = false;
-                    let dotType = 'empty';
+              <View style={styles.scatterDotsRow}>
+                {FARD_PRAYERS.map((prayer) => {
+                  const status = dayLog.fard?.[prayer];
+                  const timing = dayLog.fardTiming?.[prayer];
+                  const loggedTime = dayLog.fardLoggedTime?.[prayer];
+                  const ratio = getDotPositionRatio(
+                    status,
+                    timing,
+                    loggedTime,
+                    prayerWindows[prayer]
+                  );
+                  const topOffset = Math.round(
+                    ratio * (SCATTER_HEIGHT - DOT_SIZE - 12) + 6
+                  );
+                  const visual = status ? STATUS_VISUALS[status] : null;
+                  const isUnlogged = !status;
 
-                    if (row.key === 'late_missed') {
-                      if (status === PRAYER_STATUSES.LATE_QADA) {
-                        showDot = true;
-                        dotType = 'late';
-                      } else if (status === PRAYER_STATUSES.MISSED) {
-                        showDot = true;
-                        dotType = 'missed';
-                      }
-                    } else if (isOnTimeStatus(status) && timing === row.key) {
-                      showDot = true;
-                      dotType = isJamaah ? 'jamaah' : 'on_time';
-                    }
-
-                    return (
-                      <View key={`${row.key}-${prayer}`} style={styles.scatterCell}>
-                        {showDot ? (
-                          <View
-                            testID={`scatter-dot-${prayer}-${row.key}`}
-                            style={[
-                              styles.scatterDot,
-                              dotType === 'on_time' && { backgroundColor: row.dotColor },
-                              dotType === 'jamaah' && [
-                                styles.scatterDotJamaah,
-                                { backgroundColor: row.dotColor, borderColor: isDark ? '#F8FAFC' : '#0B2E20' },
-                              ],
-                              dotType === 'late' && { backgroundColor: '#EA580C' },
-                              dotType === 'missed' && styles.scatterDotMissed,
-                            ]}
-                          >
-                            {dotType === 'missed' ? (
-                              <Ionicons name="close" size={10} color="#DC2626" />
-                            ) : null}
-                          </View>
-                        ) : (
-                          <View style={styles.scatterEmptyDot} />
-                        )}
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
-
-            {/* X-axis prayer labels */}
-            <View style={styles.scatterXRow}>
-              <View style={styles.scatterYSpacer} />
-              <View style={styles.scatterColumns}>
-                {FARD_PRAYERS.map((prayer) => (
-                  <Text key={`x-${prayer}`} style={styles.scatterXLabel} numberOfLines={1}>
-                    {prayer.slice(0, 3)}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          </View>
-
-          <Text style={styles.scoreFootnote}>
-            5 on-time Fard = 100 pts · Jamaat & Sunnah add bonus · Late/Missed resets streak
-          </Text>
-        </View>
-
-        {/* Interactive Daily Fard Logging List */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Daily Fard Prayers</Text>
-          <Text style={styles.sectionHint}>Tap to log · Chip for details</Text>
-        </View>
-
-        <View style={styles.listCard}>
-          {FARD_PRAYERS.map((prayer, index) => {
-            const status = dayLog.fard?.[prayer];
-            const timing = dayLog.fardTiming?.[prayer];
-            const meta = status ? STATUS_META[status] : null;
-            const isUrgent = urgentPrayer?.name === prayer;
-            const isActive = activeWindow?.name === prayer;
-            const isLast = index === FARD_PRAYERS.length - 1;
-
-            const timingLabel =
-              isOnTimeStatus(status) && timing
-                ? TIMING_ZONE_OPTIONS.find((z) => z.key === timing)?.label
-                : null;
-
-            return (
-              <Pressable
-                key={prayer}
-                testID={`fard-row-${prayer}`}
-                onPress={() => toggleFardPrayer(selectedDate, prayer)}
-                onLongPress={() => handleOpenPicker(prayer)}
-                style={({ pressed }) => [
-                  styles.prayerRow,
-                  !isLast && styles.rowDivider,
-                  isUrgent && styles.urgentRow,
-                  isActive && !isUrgent && styles.activeRow,
-                  pressed && styles.pressedRow,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`${prayer}, ${prayerTimes[prayer] || '--:--'}, ${meta ? meta.label : 'not logged'}`}
-              >
-                <View style={styles.prayerLeft}>
-                  <Ionicons
-                    name={meta ? meta.icon : 'ellipse-outline'}
-                    size={24}
-                    color={meta ? meta.color : isUrgent ? '#D97706' : theme.subText}
-                  />
-                  <View>
-                    <Text style={styles.prayerName}>{prayer}</Text>
-                    <Text style={styles.prayerTime}>
-                      {prayerTimes[prayer] || '--:--'}
-                      {timingLabel ? ` · ${timingLabel}` : ''}
-                      {isUrgent ? ` · ${urgentPrayer.minutesRemaining}m left` : ''}
-                    </Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  testID={`status-chip-${prayer}`}
-                  onPress={() => handleOpenPicker(prayer)}
-                  style={[
-                    styles.statusChip,
-                    meta && { backgroundColor: `${meta.color}1A`, borderColor: meta.color },
-                    !meta && isUrgent && styles.urgentChip,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Log status for ${prayer}`}
-                >
-                  <Text
-                    style={[
-                      styles.statusChipText,
-                      meta && { color: meta.color },
-                      !meta && isUrgent && styles.urgentChipText,
-                    ]}
-                  >
-                    {meta ? meta.shortLabel : isUrgent ? 'Urgent' : 'Log'}
-                  </Text>
-                </TouchableOpacity>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Collapsible Sunnah & Witr Bonus Section */}
-        <View style={styles.sunnahContainer}>
-          <TouchableOpacity
-            testID="sunnah-toggle"
-            style={styles.sunnahHeader}
-            onPress={() => setSunnahExpanded((prev) => !prev)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: sunnahExpanded }}
-          >
-            <View>
-              <Text style={styles.sunnahTitle}>Sunnah & Witr (Bonus)</Text>
-              <Text style={styles.sunnahSubtitle}>
-                {`${summary.sunnahLoggedCount} / ${summary.sunnahTotalCount} Sunnah${summary.witrLogged ? ' · Witr logged' : ''}`}
-              </Text>
-            </View>
-            <Ionicons
-              name={sunnahExpanded ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color={theme.subText}
-            />
-          </TouchableOpacity>
-
-          {sunnahExpanded ? (
-            <View style={styles.sunnahList}>
-              {SUNNAH_PRAYERS.map((prayer) => {
-                const logged = Boolean(dayLog.sunnah?.[prayer]);
-                return (
-                  <TouchableOpacity
-                    key={prayer}
-                    testID={`sunnah-row-${prayer}`}
-                    style={styles.sunnahRow}
-                    onPress={() => handleToggleSunnah(prayer)}
-                    accessibilityRole="button"
-                  >
-                    <Ionicons
-                      name={logged ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={20}
-                      color={logged ? theme.brandEmerald : theme.subText}
-                    />
-                    <Text style={styles.sunnahRowText}>{SUNNAH_LABELS[prayer] || prayer}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-
-              <TouchableOpacity
-                testID="witr-row"
-                style={[styles.sunnahRow, styles.witrRow]}
-                onPress={handleToggleWitr}
-                accessibilityRole="button"
-              >
-                <Ionicons
-                  name={dayLog.witr ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={20}
-                  color={dayLog.witr ? theme.brandEmerald : theme.subText}
-                />
-                <Text style={styles.sunnahRowText}>Witr (+3 pts)</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-        </View>
-      </ScrollView>
-
-      {/* Interactive Prayer Logging Modal */}
-      <Modal
-        visible={Boolean(pickerTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPickerTarget(null)}
-      >
-        <Pressable style={styles.modalBackdrop} onPress={() => setPickerTarget(null)}>
-          <Pressable
-            style={styles.modalSheet}
-            testID="status-picker-modal"
-            onPress={() => {}}
-          >
-            <Text style={styles.modalTitle}>
-              {pickerTarget ? `Log ${pickerTarget.prayer}` : 'Log Prayer'}
-            </Text>
-
-            {/* On Time Section */}
-            <View style={styles.modalOnTimeBox}>
-              <Text style={styles.modalSectionLabel}>On Time Window</Text>
-              <View style={styles.timingPillRow}>
-                {TIMING_ZONE_OPTIONS.map((zone) => {
-                  const active = selectedTiming === zone.key;
                   return (
-                    <TouchableOpacity
-                      key={zone.key}
-                      testID={`timing-option-${zone.key}`}
-                      style={[
-                        styles.timingPill,
-                        active && { backgroundColor: zone.color, borderColor: zone.color },
-                      ]}
-                      onPress={() => setSelectedTiming(zone.key)}
+                    <Pressable
+                      key={`scatter-${prayer}`}
+                      style={styles.scatterCol}
+                      onPress={() => handleOpenLogModal(prayer)}
                       accessibilityRole="button"
+                      accessibilityLabel={`${prayer} timing dot`}
                     >
-                      <Text
+                      <View
+                        testID={`scatter-dot-${prayer}`}
                         style={[
-                          styles.timingPillText,
-                          active && styles.timingPillTextActive,
+                          styles.scatterDot,
+                          { top: topOffset },
+                          isUnlogged
+                            ? styles.scatterDotUnlogged
+                            : {
+                                backgroundColor: visual.dotFill,
+                                borderColor: isDark ? '#191C1F' : '#FFFFFF',
+                              },
                         ]}
-                      >
-                        {zone.label}
-                      </Text>
-                    </TouchableOpacity>
+                      />
+                    </Pressable>
                   );
                 })}
               </View>
+            </LinearGradient>
 
-              <View style={styles.jamaahToggleRow}>
-                <View style={styles.jamaahToggleLabelWrap}>
-                  <Ionicons name="people" size={18} color={theme.primary} />
-                  <Text style={styles.jamaahToggleText}>Prayed in Jamaat (+4 pts)</Text>
-                </View>
-                <Switch
-                  testID="jamaah-toggle"
-                  value={jamaahEnabled}
-                  onValueChange={setJamaahEnabled}
-                  trackColor={{ false: theme.border, true: theme.primary }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
+            <View style={styles.scatterLabelsRow}>
+              {FARD_PRAYERS.map((prayer) => {
+                const isActivePrayer = activeWindow?.name === prayer;
+                return (
+                  <Text
+                    key={`xlabel-${prayer}`}
+                    style={[
+                      styles.scatterLabel,
+                      isActivePrayer && styles.scatterLabelActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {prayer}
+                  </Text>
+                );
+              })}
+            </View>
+          </View>
+        </View>
 
-              <TouchableOpacity
-                testID="picker-save-on-time"
-                style={styles.saveOnTimeBtn}
-                onPress={handleSaveOnTime}
-                accessibilityRole="button"
-              >
-                <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                <Text style={styles.saveOnTimeBtnText}>
-                  {jamaahEnabled ? 'Save On Time (Jamaat)' : 'Save On Time'}
+        {/* 4. Card 3: 5-Day Glossy Glass Water Bowls Strip */}
+        <View style={styles.waterStripCard} testID="five-day-water-strip">
+          <TouchableOpacity
+            testID="day-page-prev"
+            style={styles.pageArrowBtn}
+            onPress={() => setPageOffset((prev) => prev - 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Previous 5 days"
+          >
+            <Ionicons
+              name="chevron-back"
+              size={16}
+              color={isDark ? '#A4ABA5' : '#3E4A41'}
+            />
+          </TouchableOpacity>
+
+          <View style={styles.waterBowlsRow}>
+            {fiveDays.map((dayItem) => {
+              const itemLog = getDayLog(dayItem.dateKey);
+              const stageCount = getCourtyardStage(itemLog);
+              const fillPct = Math.round((stageCount / 5) * 100);
+              const isSelected = dayItem.dateKey === selectedDate;
+              const lightNum = fillPct >= 55;
+
+              return (
+                <TouchableOpacity
+                  key={dayItem.dateKey}
+                  testID={`water-bowl-${dayItem.dateKey}`}
+                  style={styles.waterBowlItem}
+                  onPress={() => setSelectedDate?.(dayItem.dateKey)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${dayItem.shortLabel} ${dayItem.dayNum}, ${stageCount} of 5 prayers logged`}
+                  accessibilityState={{ selected: isSelected }}
+                >
+                  <View
+                    style={[
+                      styles.waterBowlRing,
+                      isSelected && styles.waterBowlRingActive,
+                    ]}
+                  >
+                    <View style={styles.waterBowlGlass}>
+                      {fillPct > 0 ? (
+                        <LinearGradient
+                          colors={isDark ? ['#55BF83', '#0E6B4E'] : ['#10B981', '#065F46']}
+                          start={{ x: 0.5, y: 0 }}
+                          end={{ x: 0.5, y: 1 }}
+                          style={[styles.waterFill, { height: `${fillPct}%` }]}
+                        >
+                          {fillPct < 100 ? <View style={styles.waterMeniscus} /> : null}
+                        </LinearGradient>
+                      ) : null}
+
+                      {/* Soft glass specular highlight */}
+                      <View style={styles.waterGlossArc} />
+                      <View style={styles.waterGlossDot} />
+
+                      <Text
+                        style={[
+                          styles.waterDayNum,
+                          lightNum ? styles.waterDayNumOnFill : styles.waterDayNumOnGlass,
+                        ]}
+                      >
+                        {dayItem.dayNum}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text
+                    style={[
+                      styles.waterDayLabel,
+                      isSelected && styles.waterDayLabelActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {dayItem.shortLabel}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <TouchableOpacity
+            testID="day-page-next"
+            style={[styles.pageArrowBtn, pageOffset >= 0 && styles.pageArrowDisabled]}
+            onPress={() => pageOffset < 0 && setPageOffset((prev) => Math.min(0, prev + 1))}
+            disabled={pageOffset >= 0}
+            accessibilityRole="button"
+            accessibilityLabel="Next 5 days"
+          >
+            <Ionicons
+              name="chevron-forward"
+              size={16}
+              color={isDark ? '#A4ABA5' : '#3E4A41'}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {/* 5. Card 4: Today's Courtyard with Real 3D Transparent PNG Artwork */}
+        <View style={styles.courtyardCard} testID="courtyard-card">
+          <View style={styles.courtyardHeader}>
+            <Text style={styles.courtyardTitle} testID="courtyard-title">
+              {courtyardTitle}
+            </Text>
+            <TouchableOpacity
+              testID="courtyard-theme-pill"
+              style={styles.courtyardBadge}
+              onPress={handleCycleCourtyardTheme}
+              accessibilityRole="button"
+              accessibilityLabel={`Courtyard style ${courtyardTheme.label}`}
+            >
+              <Text style={styles.courtyardBadgeText}>{courtyardTheme.label}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.courtyardStageWrap}>
+            <Image
+              testID="courtyard-artwork"
+              source={courtyardSource}
+              style={styles.courtyardImage}
+              resizeMode="contain"
+              accessibilityLabel={`${courtyardTheme.label} courtyard stage ${courtyardStage} of 5`}
+            />
+          </View>
+        </View>
+
+        {/* 6. Card 5: 5 Circular Fard Buttons + 2-Column Witr / Tahajjud Night Strip */}
+        <View style={styles.fardCard} testID="daily-fard-card">
+          <View style={styles.fardCirclesRow}>
+            {FARD_PRAYERS.map((prayer) => {
+              const status = dayLog.fard?.[prayer];
+              const visual = status ? STATUS_VISUALS[status] : null;
+              const showSunnahBadge = hasPrayerSunnah(dayLog, prayer);
+
+              return (
+                <TouchableOpacity
+                  key={`fard-${prayer}`}
+                  testID={`fard-circle-${prayer}`}
+                  style={styles.fardCircleItem}
+                  onPress={() => handleOpenLogModal(prayer)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Log ${prayer} prayer, ${visual ? visual.label : 'not logged'}`}
+                >
+                  <View style={styles.fardCircleWrap}>
+                    <View
+                      style={[
+                        styles.fardCircle,
+                        visual
+                          ? { backgroundColor: visual.bg }
+                          : styles.fardCircleUnlogged,
+                      ]}
+                    >
+                      {renderStatusGlyph(
+                        status,
+                        visual ? 22 : 21,
+                        visual ? '#FFFFFF' : isDark ? '#A4ABA5' : '#3E4A41'
+                      )}
+                    </View>
+
+                    {showSunnahBadge ? (
+                      <View
+                        style={styles.sunnahCornerBadge}
+                        testID={`sunnah-badge-${prayer}`}
+                      >
+                        <Text style={styles.sunnahCornerText}>S</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <Text style={styles.fardCircleLabel} numberOfLines={1}>
+                    {prayer}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.nightDivider} />
+
+          <View style={styles.nightStripRow}>
+            <TouchableOpacity
+              testID="night-toggle-Witr"
+              style={styles.nightStripLeft}
+              onPress={handleToggleWitr}
+              accessibilityRole="button"
+              accessibilityLabel={`Witr prayer, ${summary.witrLogged ? 'Logged' : 'Night'}`}
+            >
+              <View>
+                <Text style={styles.nightTitle}>Witr</Text>
+                <Text
+                  style={[
+                    styles.nightStatus,
+                    summary.witrLogged && styles.nightStatusActive,
+                  ]}
+                  testID="night-status-Witr"
+                >
+                  {summary.witrLogged ? 'Logged' : 'Night'}
                 </Text>
+              </View>
+              <View
+                style={[
+                  styles.nightCheckCircle,
+                  summary.witrLogged && styles.nightCheckCircleActive,
+                ]}
+              >
+                {summary.witrLogged ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={15}
+                    color={isDark ? '#002110' : '#FFFFFF'}
+                  />
+                ) : null}
+              </View>
+            </TouchableOpacity>
+
+            <View style={styles.nightVerticalDivider} />
+
+            <TouchableOpacity
+              testID="night-toggle-Tahajjud"
+              style={styles.nightStripRight}
+              onPress={handleToggleTahajjud}
+              accessibilityRole="button"
+              accessibilityLabel={`Tahajjud prayer, ${summary.tahajjudLogged ? 'Logged' : 'Night'}`}
+            >
+              <View>
+                <Text style={styles.nightTitle}>Tahajjud</Text>
+                <Text
+                  style={[
+                    styles.nightStatus,
+                    summary.tahajjudLogged && styles.nightStatusActive,
+                  ]}
+                  testID="night-status-Tahajjud"
+                >
+                  {summary.tahajjudLogged ? 'Logged' : 'Night'}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.nightCheckCircle,
+                  summary.tahajjudLogged && styles.nightCheckCircleActive,
+                ]}
+              >
+                {summary.tahajjudLogged ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={15}
+                    color={isDark ? '#002110' : '#FFFFFF'}
+                  />
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* Modal 1 & Modal 2: Log <Prayer> Bottom Sheet -> On-Time Hour:Minute Drum Picker */}
+      <Modal
+        visible={Boolean(activePrayer)}
+        transparent
+        animationType="slide"
+        onRequestClose={handleClosePrayerModal}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={handleClosePrayerModal}>
+          <Pressable
+            style={styles.modalSheet}
+            onPress={() => {}}
+            testID={modalStep === 'log' ? 'log-prayer-modal' : 'ontime-drum-modal'}
+          >
+            <View style={styles.sheetHandle} />
+
+            {modalStep === 'log' ? (
+              <View style={styles.sheetBody}>
+                {/* Modal 1 Header */}
+                <View style={styles.sheetHeaderRow}>
+                  <View>
+                    <Text style={styles.sheetTitle} testID="log-modal-title">
+                      {activePrayer ? `Log ${activePrayer}` : 'Log Prayer'}
+                    </Text>
+                    <Text style={styles.sheetSubtitle} testID="log-modal-window">
+                      {activePrayerWindow
+                        ? `Window · ${activePrayerWindow.start} - ${activePrayerWindow.end}`
+                        : ''}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    testID="log-modal-close"
+                    style={styles.sheetCloseBtn}
+                    onPress={handleClosePrayerModal}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close modal"
+                  >
+                    <Ionicons
+                      name="close"
+                      size={18}
+                      color={isDark ? '#A4ABA5' : '#3E4A41'}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Rawatib Sunnah Before / After Pill Card */}
+                <View style={styles.rawatibCard}>
+                  <View style={styles.rawatibTextCol}>
+                    <Text style={styles.rawatibTitle}>Rawatib Sunnah</Text>
+                    <Text style={styles.rawatibSubtitle}>Optional before or after</Text>
+                  </View>
+
+                  <View style={styles.rawatibPillsRow}>
+                    <TouchableOpacity
+                      testID="rawatib-before-btn"
+                      style={[
+                        styles.rawatibPill,
+                        activeBeforeLogged && styles.rawatibPillActive,
+                      ]}
+                      onPress={() => handleToggleRawatib('before')}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activeBeforeLogged }}
+                    >
+                      <Text
+                        style={[
+                          styles.rawatibPillText,
+                          activeBeforeLogged && styles.rawatibPillTextActive,
+                        ]}
+                      >
+                        Before
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      testID="rawatib-after-btn"
+                      style={[
+                        styles.rawatibPill,
+                        activeAfterLogged && styles.rawatibPillActive,
+                      ]}
+                      onPress={() => handleToggleRawatib('after')}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activeAfterLogged }}
+                    >
+                      <Text
+                        style={[
+                          styles.rawatibPillText,
+                          activeAfterLogged && styles.rawatibPillTextActive,
+                        ]}
+                      >
+                        After
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* 2x3 Status Card Grid */}
+                <View style={styles.statusGrid}>
+                  <View style={styles.statusGridRow}>
+                    <TouchableOpacity
+                      testID="log-option-masjid"
+                      style={[
+                        styles.statusOptionCard,
+                        activeStatus === PRAYER_STATUSES.IN_JAMAAH &&
+                          styles.statusOptionSelectedEmerald,
+                      ]}
+                      onPress={() => handleSelectFardStatus(PRAYER_STATUSES.IN_JAMAAH)}
+                      accessibilityRole="button"
+                    >
+                      <View style={[styles.optionIconCircle, { backgroundColor: '#0E6B4E' }]}>
+                        <MaterialCommunityIcons name="mosque" size={18} color="#FFFFFF" />
+                      </View>
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>In Masjid</Text>
+                        <Text style={styles.optionSubtitle}>Mosque congregation</Text>
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      testID="log-option-ontime"
+                      style={[
+                        styles.statusOptionCard,
+                        activeStatus === PRAYER_STATUSES.ON_TIME &&
+                          styles.statusOptionSelectedEmerald,
+                      ]}
+                      onPress={handleOpenOntimePicker}
+                      accessibilityRole="button"
+                    >
+                      <View style={[styles.optionIconCircle, { backgroundColor: '#15803D' }]}>
+                        <Ionicons name="checkmark-circle-outline" size={20} color="#FFFFFF" />
+                      </View>
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>On Time</Text>
+                        <Text style={styles.optionSubtitle}>Within prayer window</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.statusGridRow}>
+                    <TouchableOpacity
+                      testID="log-option-late"
+                      style={[
+                        styles.statusOptionCard,
+                        activeStatus === PRAYER_STATUSES.LATE_QADA &&
+                          styles.statusOptionSelectedAmber,
+                      ]}
+                      onPress={() => handleSelectFardStatus(PRAYER_STATUSES.LATE_QADA)}
+                      accessibilityRole="button"
+                    >
+                      <View style={[styles.optionIconCircle, { backgroundColor: '#B45309' }]}>
+                        <MaterialCommunityIcons name="history" size={19} color="#FFFFFF" />
+                      </View>
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>Late (Qada)</Text>
+                        <Text style={styles.optionSubtitle}>Made up after window</Text>
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      testID="log-option-missed"
+                      style={[
+                        styles.statusOptionCard,
+                        activeStatus === PRAYER_STATUSES.MISSED &&
+                          styles.statusOptionSelectedCrimson,
+                      ]}
+                      onPress={() => handleSelectFardStatus(PRAYER_STATUSES.MISSED)}
+                      accessibilityRole="button"
+                    >
+                      <View style={[styles.optionIconCircle, { backgroundColor: '#BA1A1A' }]}>
+                        <Ionicons name="close-circle-outline" size={20} color="#FFFFFF" />
+                      </View>
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>Missed</Text>
+                        <Text style={styles.optionSubtitle}>Not prayed</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.statusGridRow}>
+                    <TouchableOpacity
+                      testID="log-option-exempt"
+                      style={[
+                        styles.statusOptionCard,
+                        activeStatus === PRAYER_STATUSES.EXCUSED_TRAVEL &&
+                          styles.statusOptionSelectedSlate,
+                      ]}
+                      onPress={() => handleSelectFardStatus(PRAYER_STATUSES.EXCUSED_TRAVEL)}
+                      accessibilityRole="button"
+                    >
+                      <View style={[styles.optionIconCircle, { backgroundColor: '#6B7280' }]}>
+                        <Ionicons name="moon-outline" size={18} color="#FFFFFF" />
+                      </View>
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>Exempt</Text>
+                        <Text style={styles.optionSubtitle}>Streak preserved</Text>
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      testID="log-option-unlogged"
+                      style={styles.statusOptionCard}
+                      onPress={() => handleSelectFardStatus(null)}
+                      accessibilityRole="button"
+                    >
+                      <View style={styles.optionIconCircleDashed}>
+                        <Ionicons
+                          name="add"
+                          size={18}
+                          color={isDark ? '#A4ABA5' : '#3E4A41'}
+                        />
+                      </View>
+                      <View style={styles.optionTextCol}>
+                        <Text style={styles.optionTitle}>Not Logged</Text>
+                        <Text style={styles.optionSubtitle}>Clear entry</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            ) : (
+              /* Modal 2: "When did you pray <Prayer>?" Hour:Minute Drum Picker */
+              <View style={styles.sheetBody}>
+                <View style={styles.sheetHeaderRow}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.sheetTitle} testID="ontime-picker-title">
+                      {`When did you pray ${activePrayer}?`}
+                    </Text>
+                    <Text style={styles.sheetSubtitle} testID="ontime-picker-window">
+                      {activePrayerWindow
+                        ? `${activePrayer} window · ${activePrayerWindow.start} - ${activePrayerWindow.end}`
+                        : ''}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    testID="ontime-picker-close"
+                    style={styles.sheetCloseBtn}
+                    onPress={handleClosePrayerModal}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close time picker"
+                  >
+                    <Ionicons
+                      name="close"
+                      size={18}
+                      color={isDark ? '#A4ABA5' : '#3E4A41'}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Two-Column Hour : Minute Drum Housing */}
+                <LinearGradient
+                  colors={
+                    isDark
+                      ? ['#111315', '#191C1F', '#23272B', '#191C1F', '#111315']
+                      : ['#EDEAE2', '#FAF9F6', '#FFFFFF', '#FAF9F6', '#EDEAE2']
+                  }
+                  locations={[0, 0.25, 0.5, 0.75, 1]}
+                  style={styles.drumHousing}
+                >
+                  {/* Soft Sage Selection Pill Center Band */}
+                  <View style={styles.drumLensPill} pointerEvents="none" />
+
+                  <View style={styles.drumColumnsRow}>
+                    {/* Hour Drum Column */}
+                    <View style={styles.drumColumn}>
+                      <TouchableOpacity
+                        testID="drum-hour-prev"
+                        style={styles.drumSideBtn}
+                        onPress={() => handleStepHour(-1)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Previous hour"
+                      >
+                        <Text style={styles.drumSideDigit}>{prevHourText}</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        testID="drum-hour-curr"
+                        style={styles.drumCenterBtn}
+                        onPress={() => handleStepHour(1)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Hour ${pad2(drumHour)}`}
+                      >
+                        <Text style={styles.drumCenterDigit}>{pad2(drumHour)}</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        testID="drum-hour-next"
+                        style={styles.drumSideBtn}
+                        onPress={() => handleStepHour(1)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Next hour"
+                      >
+                        <Text style={styles.drumSideDigit}>{nextHourText}</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={styles.drumColon}>:</Text>
+
+                    {/* Minute Drum Column */}
+                    <View style={styles.drumColumn}>
+                      <TouchableOpacity
+                        testID="drum-min-prev"
+                        style={styles.drumSideBtn}
+                        onPress={() => handleStepMin(-5)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Subtract 5 minutes"
+                      >
+                        <Text style={styles.drumSideDigit}>{prevMinText}</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        testID="drum-min-curr"
+                        style={styles.drumCenterBtn}
+                        onPress={() => handleStepMin(1)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Minute ${pad2(drumMinute)}`}
+                      >
+                        <Text style={styles.drumCenterDigit}>{pad2(drumMinute)}</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        testID="drum-min-next"
+                        style={styles.drumSideBtn}
+                        onPress={() => handleStepMin(5)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add 5 minutes"
+                      >
+                        <Text style={styles.drumSideDigit}>{nextMinText}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </LinearGradient>
+
+                <TouchableOpacity
+                  testID="ontime-unknown-btn"
+                  style={styles.unknownTimeBtn}
+                  onPress={handleOntimeUnknown}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.unknownTimeText}>I don't remember</Text>
+                </TouchableOpacity>
+
+                <View style={styles.drumFooterRow}>
+                  <TouchableOpacity
+                    testID="ontime-back-btn"
+                    style={styles.drumBackBtn}
+                    onPress={() => setModalStep('log')}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.drumBackText}>Back</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    testID="ontime-confirm-btn"
+                    style={styles.drumConfirmBtn}
+                    onPress={handleConfirmOntime}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.drumConfirmText}>Log Prayer</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Modal 3: Travel (Qasr) & Excused Pause Menu */}
+      <Modal
+        visible={modeModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setModeModalVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setModeModalVisible(false)}
+        >
+          <Pressable
+            style={styles.modeSheet}
+            onPress={() => {}}
+            testID="tracker-mode-modal"
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeaderRow}>
+              <View>
+                <Text style={styles.sheetTitle}>Tracker Mode</Text>
+                <Text style={styles.sheetSubtitle}>
+                  Adjust for travel or excused days
+                </Text>
+              </View>
+              <TouchableOpacity
+                testID="tracker-mode-close"
+                style={styles.sheetCloseBtn}
+                onPress={() => setModeModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close tracker mode menu"
+              >
+                <Ionicons
+                  name="close"
+                  size={18}
+                  color={isDark ? '#A4ABA5' : '#3E4A41'}
+                />
               </TouchableOpacity>
             </View>
 
-            {/* Late & Missed Options */}
             <TouchableOpacity
-              testID={`picker-option-${PRAYER_STATUSES.LATE_QADA}`}
-              style={styles.modalOption}
-              onPress={() => handleSelectDirectStatus(PRAYER_STATUSES.LATE_QADA)}
+              testID="mode-option-travel"
+              style={[
+                styles.modeOptionCard,
+                trackerMode === TRACKER_MODES.TRAVEL && styles.modeOptionCardSelected,
+              ]}
+              onPress={handleToggleTravelMode}
               accessibilityRole="button"
             >
-              <Ionicons name="time" size={20} color="#D97706" />
-              <Text style={styles.modalOptionText}>Late (+5 pts · resets streak)</Text>
+              <View style={styles.modeOptionTextCol}>
+                <Text style={styles.modeOptionTitle}>Travelling (Qasr)</Text>
+                <Text style={styles.modeOptionSubtitle}>
+                  Shortened prayers & flexible windows
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.modeRadio,
+                  trackerMode === TRACKER_MODES.TRAVEL && styles.modeRadioActive,
+                ]}
+              >
+                {trackerMode === TRACKER_MODES.TRAVEL ? (
+                  <View style={styles.modeRadioDot} />
+                ) : null}
+              </View>
             </TouchableOpacity>
 
             <TouchableOpacity
-              testID={`picker-option-${PRAYER_STATUSES.MISSED}`}
-              style={styles.modalOption}
-              onPress={() => handleSelectDirectStatus(PRAYER_STATUSES.MISSED)}
+              testID="mode-option-excused"
+              style={[
+                styles.modeOptionCard,
+                trackerMode === TRACKER_MODES.EXCUSED && styles.modeOptionCardSelected,
+              ]}
+              onPress={handleToggleExcusedMode}
               accessibilityRole="button"
             >
-              <Ionicons name="close-circle" size={20} color="#DC2626" />
-              <Text style={styles.modalOptionText}>Missed (0 pts · resets streak)</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              testID="picker-option-clear"
-              style={[styles.modalOption, styles.modalClearOption]}
-              onPress={() => handleSelectDirectStatus(null)}
-              accessibilityRole="button"
-            >
-              <Ionicons name="trash-outline" size={18} color={theme.subText} />
-              <Text style={styles.modalClearText}>Clear log</Text>
+              <View style={styles.modeOptionTextCol}>
+                <Text style={styles.modeOptionTitle}>Excused Pause</Text>
+                <Text style={styles.modeOptionSubtitle}>
+                  {`Mark today exempt & protect ${streak}d streak`}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.modeRadio,
+                  trackerMode === TRACKER_MODES.EXCUSED && styles.modeRadioActive,
+                ]}
+              >
+                {trackerMode === TRACKER_MODES.EXCUSED ? (
+                  <View style={styles.modeRadioDot} />
+                ) : null}
+              </View>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
@@ -831,533 +1461,942 @@ export default function PrayerTrackerScreen({
   );
 }
 
-const createStyles = (theme, isDark) =>
-  StyleSheet.create({
+const createStyles = (isDark) => {
+  const surfaceBg = isDark ? '#111315' : '#FAF9F6';
+  const cardBg = isDark ? '#191C1F' : '#FFFFFF';
+  const subSurfaceBg = isDark ? '#15181B' : '#FAF9F6';
+  const elevatedBg = isDark ? '#23272B' : '#F2F0EB';
+  const hairline = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(11, 46, 32, 0.08)';
+  const ink = isDark ? '#FAF9F6' : '#0B2E20';
+  const inkMuted = isDark ? '#A4ABA5' : '#3E4A41';
+  const emeraldAccent = isDark ? '#55BF83' : '#0E6B4E';
+
+  return StyleSheet.create({
     safeArea: {
       flex: 1,
-      backgroundColor: theme.background,
+      backgroundColor: surfaceBg,
     },
     container: {
-      paddingHorizontal: 16,
-      paddingTop: 12,
-      paddingBottom: 120,
-      gap: 14,
+      paddingHorizontal: 18,
+      paddingTop: 10,
+      paddingBottom: 128,
+      gap: 10,
     },
+
+    /* 1. Header */
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 12,
+      gap: 8,
     },
-    headerTitleWrap: {
+    headerLeft: {
       flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      flex: 1,
+      alignItems: 'baseline',
+      gap: 8,
+      flexShrink: 1,
     },
     backButton: {
-      padding: 4,
-      marginLeft: -4,
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: -2,
     },
     headerTitle: {
       fontFamily: 'Unbounded-Bold',
-      fontSize: 19,
-      color: theme.text,
+      fontSize: 16,
+      color: ink,
+      letterSpacing: -0.3,
     },
-    streakPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      backgroundColor: theme.brandLightGreen,
-      paddingHorizontal: 11,
-      paddingVertical: 6,
-      borderRadius: 999,
-    },
-    streakText: {
+    headerDate: {
       fontFamily: 'Syne-Bold',
       fontSize: 12,
-      color: theme.brandForestInk,
-      fontVariant: ['tabular-nums'],
+      color: inkMuted,
     },
-    dateBar: {
+    modePill: {
+      height: 36,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      backgroundColor: cardBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    modePillActive: {
+      borderColor: emeraldAccent,
+    },
+    modePillText: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 12,
+      color: inkMuted,
+    },
+    modePillTextActive: {
+      color: emeraldAccent,
+    },
+
+    /* 2. Hero Strip */
+    heroRow: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      gap: 8,
+    },
+    countdownPill: {
+      flex: 1,
+      borderRadius: 32,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: theme.card,
-      borderColor: theme.border,
-      borderWidth: 1,
-      borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 6,
+      gap: 8,
+      borderWidth: isDark ? 1 : 0,
+      borderColor: isDark ? 'rgba(85, 191, 131, 0.22)' : 'transparent',
     },
-    dateNavBtn: {
+    countdownTitleCol: {
+      justifyContent: 'center',
+      flexShrink: 1,
+    },
+    countdownPrayerName: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 15,
+      color: '#FFFFFF',
+      lineHeight: 19,
+    },
+    countdownSubLabel: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 11,
+      color: 'rgba(255, 255, 255, 0.82)',
+      marginTop: 1,
+    },
+    countdownCirclesRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    countdownUnitCol: {
+      alignItems: 'center',
+      gap: 2,
+    },
+    countdownCircle: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: isDark ? 'rgba(17, 19, 21, 0.36)' : 'rgba(255, 255, 255, 0.16)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.16)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    countdownDigits: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 12,
+      color: '#FFFFFF',
+      fontVariant: ['tabular-nums'],
+    },
+    countdownUnitLabel: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 8,
+      color: 'rgba(255, 255, 255, 0.82)',
+      letterSpacing: 0.5,
+    },
+
+    streakCard: {
+      width: 112,
+      borderRadius: 30,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.34)' : 'rgba(217, 119, 6, 0.28)',
+    },
+    streakTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    streakFlameCircle: {
       width: 28,
       height: 28,
       borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    dateNavBtnDisabled: {
-      opacity: 0.3,
-    },
-    dateBarLabel: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: theme.text,
-    },
-    countdownPillShell: {
-      borderRadius: 24,
-      overflow: 'hidden',
-      borderWidth: 1,
-      borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)',
-    },
-    countdownCard: {
-      paddingVertical: 14,
-      paddingHorizontal: 18,
-    },
-    countdownRow: {
-      flexDirection: 'row',
+    streakCountCol: {
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
     },
-    countdownTextCol: {
-      flexShrink: 1,
-      alignItems: 'flex-start',
-      justifyContent: 'center',
-    },
-    countdownNextName: {
-      fontSize: 22,
+    streakCountNum: {
       fontFamily: 'Unbounded-Bold',
-      letterSpacing: -0.5,
-      color: '#FFFFFF',
-    },
-    countdownStartsIn: {
-      fontSize: 15,
-      fontFamily: 'Syne-Regular',
-      lineHeight: 20,
-      color: 'rgba(255, 255, 255, 0.72)',
-    },
-    countdownGrid: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    countdownBox: {
-      alignItems: 'center',
-      width: 48,
-    },
-    digitBg: {
-      width: '100%',
-      height: 36,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: 3,
-      backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    },
-    digitText: {
       fontSize: 16,
-      fontFamily: 'Unbounded-Bold',
+      color: isDark ? '#FDE68A' : '#78350F',
+      lineHeight: 18,
       fontVariant: ['tabular-nums'],
-      color: '#FFFFFF',
     },
-    countdownLabel: {
-      fontSize: 8,
+    streakCountLabel: {
       fontFamily: 'Syne-Bold',
-      letterSpacing: 0.5,
-      color: 'rgba(255, 255, 255, 0.72)',
+      fontSize: 8.5,
+      color: isDark ? '#F59E0B' : '#92400E',
+      letterSpacing: 1,
+      marginTop: 1,
     },
-    scoreCard: {
-      backgroundColor: theme.card,
-      borderColor: theme.border,
-      borderWidth: 1,
-      borderRadius: 22,
-      padding: 16,
-      gap: 12,
-    },
-    scoreHeader: {
+    streakDotsRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
+      gap: 4,
+      marginTop: 6,
+    },
+    streakDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+    },
+    streakDotFilled: {
+      backgroundColor: isDark ? '#F59E0B' : '#D97706',
+    },
+    streakDotEmpty: {
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.24)' : 'rgba(180, 83, 9, 0.22)',
+    },
+
+    /* 3. Prayer Score Scatter Card */
+    card: {
+      backgroundColor: cardBg,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: 8,
+    },
+    scoreHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
       justifyContent: 'space-between',
     },
-    scoreEyebrow: {
+    scoreTitle: {
       fontFamily: 'Syne-Bold',
-      fontSize: 11,
-      letterSpacing: 0.8,
-      color: theme.subText,
+      fontSize: 11.5,
+      color: inkMuted,
+      letterSpacing: 0.9,
+      textTransform: 'uppercase',
     },
-    scoreValueRow: {
+    scoreValueWrap: {
       flexDirection: 'row',
       alignItems: 'baseline',
-      gap: 5,
-      marginTop: 2,
     },
-    scoreValue: {
+    scoreNum: {
       fontFamily: 'Unbounded-Bold',
-      fontSize: 28,
-      color: theme.text,
+      fontSize: 20,
+      color: ink,
       fontVariant: ['tabular-nums'],
     },
-    scoreUnit: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: theme.subText,
-    },
-    scoreBadgesCol: {
-      alignItems: 'flex-end',
-      gap: 6,
-    },
-    scoreSummaryPill: {
-      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 999,
-    },
-    scoreSummaryText: {
-      fontFamily: 'Syne-Bold',
+    scoreOutOf: {
+      fontFamily: 'Syne-Regular',
       fontSize: 12,
-      color: theme.primary,
-      fontVariant: ['tabular-nums'],
-    },
-    bonusPill: {
-      backgroundColor: isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE',
-      paddingHorizontal: 9,
-      paddingVertical: 3,
-      borderRadius: 999,
-    },
-    bonusPillText: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 11,
-      color: isDark ? '#7DD3FC' : '#0369A1',
+      color: inkMuted,
       fontVariant: ['tabular-nums'],
     },
     urgencyBanner: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      backgroundColor: isDark ? 'rgba(217, 119, 6, 0.25)' : '#FEF3C7',
-      borderWidth: 1,
-      borderColor: isDark ? 'rgba(254, 243, 199, 0.35)' : '#F59E0B',
       paddingHorizontal: 10,
       paddingVertical: 6,
-      borderRadius: 10,
-      alignSelf: 'flex-start',
+      borderRadius: 12,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FEF3C7',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.32)' : '#FDE68A',
     },
     urgencyBannerText: {
       fontFamily: 'Syne-Bold',
-      fontSize: 12,
-      color: isDark ? '#FEF3C7' : '#92400E',
+      fontSize: 11.5,
+      color: isDark ? '#FDE68A' : '#92400E',
     },
-    scatterGrid: {
+    scatterWrap: {
       gap: 6,
     },
-    scatterBand: {
+    scatterCanvas: {
+      height: SCATTER_HEIGHT,
+      borderRadius: 14,
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    scatterThresholdLine: {
+      position: 'absolute',
+      left: 10,
+      right: 10,
+      height: 1,
+      borderBottomWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: isDark ? 'rgba(85, 191, 131, 0.24)' : 'rgba(14, 107, 78, 0.18)',
+    },
+    scatterThresholdLineSubtle: {
+      position: 'absolute',
+      left: 10,
+      right: 10,
+      height: 1,
+      borderBottomWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(217, 119, 6, 0.12)',
+    },
+    scatterDotsRow: {
+      flex: 1,
+      flexDirection: 'row',
+    },
+    scatterCol: {
+      flex: 1,
+      alignItems: 'center',
+      position: 'relative',
+    },
+    scatterDot: {
+      position: 'absolute',
+      width: DOT_SIZE,
+      height: DOT_SIZE,
+      borderRadius: DOT_SIZE / 2,
+      borderWidth: 2.2,
+    },
+    scatterDotUnlogged: {
+      backgroundColor: isDark ? '#191C1F' : '#FAF9F6',
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: isDark ? '#566158' : '#889489',
+    },
+    scatterLabelsRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      borderRadius: 10,
-      paddingVertical: 8,
-      paddingHorizontal: 10,
     },
-    scatterYLabel: {
-      width: 52,
+    scatterLabel: {
+      flex: 1,
+      textAlign: 'center',
+      fontFamily: 'Syne-Bold',
+      fontSize: 11,
+      color: inkMuted,
+    },
+    scatterLabelActive: {
+      color: isDark ? '#55BF83' : '#0B2E20',
+    },
+
+    /* 4. 5-Day Glass Water Bowls Strip */
+    waterStripCard: {
+      backgroundColor: cardBg,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 8,
+      paddingVertical: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    pageArrowBtn: {
+      width: 26,
+      height: 40,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pageArrowDisabled: {
+      opacity: 0.3,
+    },
+    waterBowlsRow: {
+      flex: 1,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    waterBowlItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 4,
+    },
+    waterBowlRing: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 2,
+      borderColor: 'transparent',
+    },
+    waterBowlRingActive: {
+      borderColor: emeraldAccent,
+    },
+    waterBowlGlass: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      overflow: 'hidden',
+      backgroundColor: isDark ? '#23272B' : '#EEF3EF',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(11, 46, 32, 0.10)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
+    },
+    waterFill: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+    },
+    waterMeniscus: {
+      height: 3,
+      width: '100%',
+      backgroundColor: isDark
+        ? 'rgba(167, 243, 208, 0.50)'
+        : 'rgba(167, 243, 208, 0.72)',
+    },
+    waterGlossArc: {
+      position: 'absolute',
+      top: 4,
+      left: 6,
+      width: 15,
+      height: 5,
+      borderRadius: 4,
+      backgroundColor: isDark
+        ? 'rgba(255, 255, 255, 0.30)'
+        : 'rgba(255, 255, 255, 0.65)',
+      transform: [{ rotate: '-28deg' }],
+    },
+    waterGlossDot: {
+      position: 'absolute',
+      top: 10,
+      left: 5,
+      width: 3,
+      height: 3,
+      borderRadius: 1.5,
+      backgroundColor: isDark
+        ? 'rgba(255, 255, 255, 0.35)'
+        : 'rgba(255, 255, 255, 0.8)',
+    },
+    waterDayNum: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 10.5,
+      fontVariant: ['tabular-nums'],
+    },
+    waterDayNumOnFill: {
+      color: '#FFFFFF',
+    },
+    waterDayNumOnGlass: {
+      color: ink,
+    },
+    waterDayLabel: {
       fontFamily: 'Syne-Bold',
       fontSize: 10,
-      color: theme.subText,
+      color: inkMuted,
     },
-    scatterYSpacer: {
-      width: 52,
+    waterDayLabelActive: {
+      color: isDark ? '#55BF83' : '#0B2E20',
     },
-    scatterColumns: {
+
+    /* 5. Courtyard 3D Card */
+    courtyardCard: {
+      backgroundColor: cardBg,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: hairline,
+      overflow: 'hidden',
+      paddingTop: 12,
+      paddingBottom: 6,
+    },
+    courtyardHeader: {
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 2,
+    },
+    courtyardTitle: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 13,
+      color: ink,
+    },
+    courtyardBadge: {
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      backgroundColor: isDark ? '#23272B' : '#D8EDD9',
+      borderWidth: isDark ? 1 : 0,
+      borderColor: isDark ? '#2A2F35' : 'transparent',
+    },
+    courtyardBadgeText: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 10.5,
+      color: isDark ? '#55BF83' : '#0B2E20',
+    },
+    courtyardStageWrap: {
+      width: '100%',
+      height: 162,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: cardBg,
+    },
+    courtyardImage: {
+      width: '96%',
+      height: 160,
+    },
+
+    /* 6. Fard Circles + Witr & Tahajjud Night Strip */
+    fardCard: {
+      backgroundColor: cardBg,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 12,
+      paddingVertical: 14,
+    },
+    fardCirclesRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    fardCircleItem: {
       flex: 1,
+      alignItems: 'center',
+      gap: 6,
+    },
+    fardCircleWrap: {
+      position: 'relative',
+    },
+    fardCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    fardCircleUnlogged: {
+      backgroundColor: subSurfaceBg,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: isDark ? '#566158' : '#889489',
+    },
+    sunnahCornerBadge: {
+      position: 'absolute',
+      top: -2,
+      right: -2,
+      width: 17,
+      height: 17,
+      borderRadius: 8.5,
+      backgroundColor: '#F59E0B',
+      borderWidth: 2,
+      borderColor: cardBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sunnahCornerText: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 8.5,
+      color: '#FFFFFF',
+      lineHeight: 10,
+    },
+    fardCircleLabel: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 11.5,
+      color: ink,
+    },
+    nightDivider: {
+      height: 1,
+      backgroundColor: isDark ? '#2A2F35' : '#E8ECE8',
+      marginVertical: 12,
+    },
+    nightStripRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    nightStripLeft: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingRight: 12,
+      paddingVertical: 2,
+    },
+    nightVerticalDivider: {
+      width: 1,
+      height: 30,
+      backgroundColor: isDark ? '#2A2F35' : '#E8ECE8',
+    },
+    nightStripRight: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingLeft: 12,
+      paddingVertical: 2,
+    },
+    nightTitle: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 13,
+      color: ink,
+    },
+    nightStatus: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 11,
+      color: inkMuted,
+      marginTop: 1,
+    },
+    nightStatusActive: {
+      color: emeraldAccent,
+    },
+    nightCheckCircle: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      borderWidth: 1,
+      borderColor: isDark ? '#2A2F35' : '#DCE2DC',
+      backgroundColor: subSurfaceBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    nightCheckCircleActive: {
+      backgroundColor: emeraldAccent,
+      borderColor: emeraldAccent,
+    },
+
+    /* Modals Shared */
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.70)' : 'rgba(11, 46, 32, 0.42)',
+      justifyContent: 'flex-end',
+    },
+    modalSheet: {
+      backgroundColor: cardBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderTopWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 28,
+    },
+    modeSheet: {
+      backgroundColor: cardBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderTopWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 30,
+      gap: 12,
+    },
+    sheetHandle: {
+      width: 40,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: isDark ? '#2A2F35' : '#DCE2DC',
+      alignSelf: 'center',
+      marginBottom: 12,
+    },
+    sheetBody: {
+      gap: 14,
+    },
+    sheetHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sheetTitle: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 17,
+      color: ink,
+    },
+    sheetSubtitle: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 12,
+      color: inkMuted,
+      marginTop: 2,
+    },
+    sheetCloseBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: isDark ? '#23272B' : '#F4F3EE',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    /* Modal 1: Rawatib Sunnah + 2x3 Grid */
+    rawatibCard: {
+      borderRadius: 16,
+      backgroundColor: subSurfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    rawatibTextCol: {
+      flexShrink: 1,
+    },
+    rawatibTitle: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 13,
+      color: ink,
+    },
+    rawatibSubtitle: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 10.5,
+      color: inkMuted,
+    },
+    rawatibPillsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    rawatibPill: {
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderWidth: 1,
+      borderColor: isDark ? '#566158' : '#889489',
+    },
+    rawatibPillActive: {
+      backgroundColor: '#0E6B4E',
+      borderColor: '#0E6B4E',
+    },
+    rawatibPillText: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 11,
+      color: inkMuted,
+    },
+    rawatibPillTextActive: {
+      color: '#FFFFFF',
+    },
+
+    statusGrid: {
+      gap: 10,
+    },
+    statusGridRow: {
+      flexDirection: 'row',
+      gap: 10,
+    },
+    statusOptionCard: {
+      flex: 1,
+      borderRadius: 18,
+      backgroundColor: subSurfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      paddingHorizontal: 10,
+      paddingVertical: 11,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    statusOptionSelectedEmerald: {
+      borderColor: emeraldAccent,
+      borderWidth: 1.5,
+    },
+    statusOptionSelectedAmber: {
+      borderColor: '#B45309',
+      borderWidth: 1.5,
+    },
+    statusOptionSelectedCrimson: {
+      borderColor: '#BA1A1A',
+      borderWidth: 1.5,
+    },
+    statusOptionSelectedSlate: {
+      borderColor: '#6B7280',
+      borderWidth: 1.5,
+    },
+    optionIconCircle: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    optionIconCircleDashed: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: isDark ? '#566158' : '#889489',
+      backgroundColor: cardBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    optionTextCol: {
+      flex: 1,
+    },
+    optionTitle: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 12.5,
+      color: ink,
+    },
+    optionSubtitle: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 10,
+      color: inkMuted,
+      marginTop: 1,
+    },
+
+    /* Modal 2: Drum Time Picker */
+    drumHousing: {
+      height: 174,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: hairline,
+      justifyContent: 'center',
+      paddingHorizontal: 20,
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    drumLensPill: {
+      position: 'absolute',
+      left: 14,
+      right: 14,
+      height: 58,
+      borderRadius: 20,
+      backgroundColor: isDark
+        ? 'rgba(85, 191, 131, 0.16)'
+        : 'rgba(216, 237, 217, 0.62)',
+      borderWidth: 1.5,
+      borderColor: isDark
+        ? 'rgba(85, 191, 131, 0.42)'
+        : 'rgba(14, 107, 78, 0.26)',
+    },
+    drumColumnsRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-around',
     },
-    scatterCell: {
-      width: 24,
-      height: 20,
+    drumColumn: {
+      flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    scatterDot: {
-      width: 14,
-      height: 14,
-      borderRadius: 7,
+    drumSideBtn: {
+      height: 40,
+      minWidth: 64,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    scatterDotJamaah: {
-      width: 16,
-      height: 16,
-      borderRadius: 8,
-      borderWidth: 2.5,
+    drumSideDigit: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 18,
+      color: isDark ? 'rgba(164, 171, 165, 0.55)' : 'rgba(136, 148, 137, 0.8)',
+      fontVariant: ['tabular-nums'],
     },
-    scatterDotMissed: {
-      width: 16,
-      height: 16,
-      borderRadius: 8,
-      borderWidth: 1.5,
-      borderColor: '#DC2626',
-      backgroundColor: isDark ? 'rgba(220, 38, 38, 0.2)' : '#FEE2E2',
-    },
-    scatterEmptyDot: {
-      width: 5,
-      height: 5,
-      borderRadius: 2.5,
-      backgroundColor: isDark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(100, 116, 139, 0.22)',
-    },
-    scatterXRow: {
-      flexDirection: 'row',
+    drumCenterBtn: {
+      height: 56,
+      minWidth: 76,
       alignItems: 'center',
-      paddingHorizontal: 10,
-      paddingTop: 2,
+      justifyContent: 'center',
     },
-    scatterXLabel: {
-      width: 34,
-      textAlign: 'center',
+    drumCenterDigit: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 32,
+      color: ink,
+      fontVariant: ['tabular-nums'],
+    },
+    drumColon: {
+      fontFamily: 'Unbounded-Bold',
+      fontSize: 28,
+      color: emeraldAccent,
+      paddingHorizontal: 8,
+    },
+    unknownTimeBtn: {
+      alignSelf: 'center',
+      paddingVertical: 4,
+      paddingHorizontal: 12,
+    },
+    unknownTimeText: {
       fontFamily: 'Syne-Bold',
-      fontSize: 10,
-      color: theme.subText,
+      fontSize: 12.5,
+      color: inkMuted,
+      textDecorationLine: 'underline',
     },
-    scoreFootnote: {
-      fontFamily: 'Syne-Regular',
-      fontSize: 11,
-      color: theme.subText,
-    },
-    sectionHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    sectionTitle: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 14,
-      color: theme.text,
-    },
-    sectionHint: {
-      fontFamily: 'Syne-Regular',
-      fontSize: 11,
-      color: theme.subText,
-    },
-    listCard: {
-      backgroundColor: theme.utilityCardBg,
-      borderColor: theme.utilityCardBorder,
-      borderWidth: 1,
-      borderRadius: 18,
-      overflow: 'hidden',
-    },
-    prayerRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-    },
-    rowDivider: {
-      borderBottomWidth: 1,
-      borderBottomColor: theme.utilityCardBorder,
-    },
-    activeRow: {
-      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.10)' : 'rgba(14, 137, 83, 0.08)',
-    },
-    urgentRow: {
-      backgroundColor: isDark ? 'rgba(217, 119, 6, 0.18)' : '#FEF3C7',
-    },
-    pressedRow: {
-      opacity: 0.75,
-    },
-    prayerLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-    },
-    prayerName: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 15,
-      color: theme.text,
-    },
-    prayerTime: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 12,
-      color: theme.subText,
-      marginTop: 2,
-    },
-    statusChip: {
-      paddingHorizontal: 11,
-      paddingVertical: 6,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: theme.border,
-      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.45)' : '#FFFFFF',
-    },
-    statusChipText: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 11,
-      color: theme.subText,
-    },
-    urgentChip: {
-      borderColor: '#D97706',
-      backgroundColor: isDark ? 'rgba(217, 119, 6, 0.25)' : '#FDE68A',
-    },
-    urgentChipText: {
-      color: isDark ? '#FDE68A' : '#92400E',
-    },
-    sunnahContainer: {
-      backgroundColor: theme.card,
-      borderColor: theme.border,
-      borderWidth: 1,
-      borderRadius: 18,
-      overflow: 'hidden',
-    },
-    sunnahHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-    },
-    sunnahTitle: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 14,
-      color: theme.text,
-    },
-    sunnahSubtitle: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 12,
-      color: theme.subText,
-      marginTop: 2,
-    },
-    sunnahList: {
-      borderTopWidth: 1,
-      borderTopColor: theme.border,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      gap: 4,
-    },
-    sunnahRow: {
+    drumFooterRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      paddingVertical: 8,
     },
-    witrRow: {
-      borderTopWidth: 1,
-      borderTopColor: theme.border,
-      marginTop: 4,
-      paddingTop: 12,
-    },
-    sunnahRowText: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: theme.text,
-    },
-    modalBackdrop: {
+    drumBackBtn: {
       flex: 1,
-      backgroundColor: theme.modalBackdrop,
-      justifyContent: 'center',
-      padding: 20,
-    },
-    modalSheet: {
-      backgroundColor: theme.card,
-      borderRadius: 22,
-      borderWidth: 1,
-      borderColor: theme.border,
-      padding: 18,
-      gap: 8,
-    },
-    modalTitle: {
-      fontFamily: 'Unbounded-Bold',
-      fontSize: 16,
-      color: theme.text,
-      marginBottom: 4,
-    },
-    modalOnTimeBox: {
-      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.4)' : '#F8FAFC',
-      borderColor: theme.border,
-      borderWidth: 1,
-      borderRadius: 16,
-      padding: 12,
-      gap: 12,
-      marginBottom: 4,
-    },
-    modalSectionLabel: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 12,
-      color: theme.subText,
-    },
-    timingPillRow: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-    timingPill: {
-      flex: 1,
-      paddingVertical: 8,
       borderRadius: 999,
       borderWidth: 1,
-      borderColor: theme.border,
+      borderColor: hairline,
+      backgroundColor: cardBg,
+      paddingVertical: 14,
       alignItems: 'center',
-      backgroundColor: theme.card,
+      justifyContent: 'center',
     },
-    timingPillText: {
+    drumBackText: {
       fontFamily: 'Syne-Bold',
-      fontSize: 12,
-      color: theme.text,
+      fontSize: 13,
+      color: inkMuted,
     },
-    timingPillTextActive: {
-      color: '#FFFFFF',
+    drumConfirmBtn: {
+      flex: 2,
+      borderRadius: 999,
+      backgroundColor: isDark ? '#55BF83' : '#0E6B4E',
+      paddingVertical: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    jamaahToggleRow: {
+    drumConfirmText: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 13.5,
+      color: isDark ? '#002110' : '#FFFFFF',
+    },
+
+    /* Modal 3: Tracker Mode Sheet */
+    modeOptionCard: {
+      borderRadius: 16,
+      backgroundColor: subSurfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      padding: 14,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: 12,
     },
-    jamaahToggleLabelWrap: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
+    modeOptionCardSelected: {
+      borderColor: emeraldAccent,
+      borderWidth: 1.5,
+      backgroundColor: elevatedBg,
     },
-    jamaahToggleText: {
+    modeOptionTextCol: {
+      flex: 1,
+    },
+    modeOptionTitle: {
       fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: theme.text,
+      fontSize: 14,
+      color: ink,
     },
-    saveOnTimeBtn: {
-      flexDirection: 'row',
+    modeOptionSubtitle: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 12,
+      color: inkMuted,
+      marginTop: 2,
+    },
+    modeRadio: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 2,
+      borderColor: isDark ? '#566158' : '#889489',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 8,
-      backgroundColor: theme.primary,
-      paddingVertical: 11,
-      borderRadius: 12,
     },
-    saveOnTimeBtnText: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: '#FFFFFF',
+    modeRadioActive: {
+      borderColor: emeraldAccent,
     },
-    modalOption: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      paddingVertical: 11,
-      paddingHorizontal: 10,
-      borderRadius: 12,
-    },
-    modalOptionText: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: theme.text,
-    },
-    modalClearOption: {
-      borderTopWidth: 1,
-      borderTopColor: theme.border,
-      marginTop: 2,
-      paddingTop: 12,
-    },
-    modalClearText: {
-      fontFamily: 'Syne-Bold',
-      fontSize: 13,
-      color: theme.subText,
+    modeRadioDot: {
+      width: 11,
+      height: 11,
+      borderRadius: 5.5,
+      backgroundColor: emeraldAccent,
     },
   });
+};

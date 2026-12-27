@@ -5,10 +5,14 @@ import {
   calculateDailySummary,
   calculateStreak,
   createDayLog,
+  FARD_PRAYERS,
   getLocalDateKey,
+  PRAYER_STATUSES,
+  PRAYER_TRACKER_MODE_KEY,
   PRAYER_TRACKER_STORAGE_KEY,
   setPrayerStatus as updatePrayerStatus,
   toggleFardPrayer as toggleFardStatus,
+  TRACKER_MODES,
 } from '../utils/prayerTracker';
 
 const PrayerTrackerContext = createContext(null);
@@ -17,19 +21,26 @@ export const PrayerTrackerProvider = ({ children }) => {
   const [logs, setLogs] = useState({});
   const logsRef = useRef(logs);
   const [selectedDate, setSelectedDate] = useState(() => getLocalDateKey());
+  const [trackerMode, setTrackerModeState] = useState(TRACKER_MODES.NORMAL);
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
-    const loadLogs = async () => {
+    const loadState = async () => {
       try {
-        const stored = await AsyncStorage.getItem(PRAYER_TRACKER_STORAGE_KEY);
-        if (stored && isMounted) {
-          const parsed = JSON.parse(stored);
+        const [storedLogs, storedMode] = await Promise.all([
+          AsyncStorage.getItem(PRAYER_TRACKER_STORAGE_KEY),
+          AsyncStorage.getItem(PRAYER_TRACKER_MODE_KEY),
+        ]);
+        if (storedLogs && isMounted) {
+          const parsed = JSON.parse(storedLogs);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
             logsRef.current = parsed;
             setLogs(parsed);
           }
+        }
+        if (storedMode && isMounted && Object.values(TRACKER_MODES).includes(storedMode)) {
+          setTrackerModeState(storedMode);
         }
       } catch (error) {
         console.warn('Failed to load prayer tracker logs:', error);
@@ -37,7 +48,7 @@ export const PrayerTrackerProvider = ({ children }) => {
         if (isMounted) setIsReady(true);
       }
     };
-    loadLogs();
+    loadState();
     return () => {
       isMounted = false;
     };
@@ -53,40 +64,85 @@ export const PrayerTrackerProvider = ({ children }) => {
     }
   }, []);
 
-  const setPrayerStatus = useCallback(async (date, group, prayer, status, timingZone) => {
-    const dayLog = logsRef.current[date] || createDayLog(date);
-    const nextDay = updatePrayerStatus(dayLog, group, prayer, status, timingZone);
-    await persistLogs({ ...logsRef.current, [date]: nextDay });
-    return nextDay;
-  }, [persistLogs]);
+  const setTrackerMode = useCallback(async (mode) => {
+    const nextMode = Object.values(TRACKER_MODES).includes(mode)
+      ? mode
+      : TRACKER_MODES.NORMAL;
+    setTrackerModeState(nextMode);
+    try {
+      await AsyncStorage.setItem(PRAYER_TRACKER_MODE_KEY, nextMode);
+    } catch (error) {
+      console.warn('Failed to save prayer tracker mode:', error);
+    }
+  }, []);
 
-  const toggleFardPrayer = useCallback(async (date, prayer) => {
-    const dayLog = logsRef.current[date] || createDayLog(date);
-    const nextDay = toggleFardStatus(dayLog, prayer);
-    await persistLogs({ ...logsRef.current, [date]: nextDay });
-    return nextDay;
-  }, [persistLogs]);
+  const setPrayerStatus = useCallback(
+    async (date, group, prayer, status, timingZone, loggedTime) => {
+      const dayLog = logsRef.current[date] || createDayLog(date);
+      const nextDay = updatePrayerStatus(dayLog, group, prayer, status, timingZone, loggedTime);
+      await persistLogs({ ...logsRef.current, [date]: nextDay });
+      return nextDay;
+    },
+    [persistLogs]
+  );
 
-  const getDayLog = useCallback((date = selectedDate) => logsRef.current[date] || createDayLog(date), [selectedDate]);
-  const getDailySummary = useCallback((date = selectedDate) => calculateDailySummary(getDayLog(date)), [getDayLog, selectedDate]);
-  const getStreak = useCallback((date = selectedDate) => calculateStreak(logsRef.current, date), [selectedDate]);
+  const toggleFardPrayer = useCallback(
+    async (date, prayer) => {
+      const dayLog = logsRef.current[date] || createDayLog(date);
+      const nextDay = toggleFardStatus(dayLog, prayer);
+      await persistLogs({ ...logsRef.current, [date]: nextDay });
+      return nextDay;
+    },
+    [persistLogs]
+  );
+
+  const applyExcusedDay = useCallback(
+    async (date = selectedDate) => {
+      let nextDay = logsRef.current[date] || createDayLog(date);
+      FARD_PRAYERS.forEach((prayer) => {
+        nextDay = updatePrayerStatus(nextDay, 'fard', prayer, PRAYER_STATUSES.EXCUSED_TRAVEL, null, null);
+      });
+      await persistLogs({ ...logsRef.current, [date]: nextDay });
+      await setTrackerMode(TRACKER_MODES.EXCUSED);
+      return nextDay;
+    },
+    [persistLogs, selectedDate, setTrackerMode]
+  );
+
+  const getDayLog = useCallback(
+    (date = selectedDate) => logsRef.current[date] || createDayLog(date),
+    [selectedDate]
+  );
+  const getDailySummary = useCallback(
+    (date = selectedDate) => calculateDailySummary(getDayLog(date)),
+    [getDayLog, selectedDate]
+  );
+  const getStreak = useCallback(
+    (date = selectedDate) => calculateStreak(logsRef.current, date),
+    [selectedDate]
+  );
   const moveSelectedDate = useCallback((days) => {
     setSelectedDate((date) => addDays(date, days));
   }, []);
 
   return (
-    <PrayerTrackerContext.Provider value={{
-      logs,
-      selectedDate,
-      setSelectedDate,
-      moveSelectedDate,
-      isReady,
-      getDayLog,
-      getDailySummary,
-      getStreak,
-      setPrayerStatus,
-      toggleFardPrayer,
-    }}>
+    <PrayerTrackerContext.Provider
+      value={{
+        logs,
+        selectedDate,
+        setSelectedDate,
+        moveSelectedDate,
+        trackerMode,
+        setTrackerMode,
+        applyExcusedDay,
+        isReady,
+        getDayLog,
+        getDailySummary,
+        getStreak,
+        setPrayerStatus,
+        toggleFardPrayer,
+      }}
+    >
       {children}
     </PrayerTrackerContext.Provider>
   );
