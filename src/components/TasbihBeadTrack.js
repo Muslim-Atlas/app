@@ -8,21 +8,25 @@ import {
   View,
 } from 'react-native';
 import { createTasbihString } from '../utils/tasbihStringPhysics';
+import {
+  triggerMagneticRelease,
+  triggerMagneticTension,
+} from '../utils/tasbihHaptics';
 
 const SCREEN_WIDTH = Dimensions.get('window').width || 390;
 const STAGE_HEIGHT_HORIZONTAL = 248;
-const STAGE_HEIGHT_VERTICAL = 312;
 const SWIPE_THRESHOLD = 18;
 const SWIPE_VELOCITY_THRESHOLD = 0.4;
 const TAP_SLOP = 10;
 
-// Slot spacing along the quadratic Bezier parameter t in [0, 1]
+// Unified physical pixel spacing between adjacent beads across orientations.
+const BEAD_SPACING_PX = 78;
 // Extra slots beyond 0 and 1 ensure beads continuously enter/exit off-screen.
 const BEAD_SLOT_INDICES = Object.freeze([-4, -3, -2, -1, 0, 1, 2, 3, 4]);
-const SLOT_STEP_T = 0.145;
 const CASCADE_STAGE1_END = 0.55;
 const CASCADE_STAGE1_CENTER_OFFSET = 0.85;
 const CASCADE_STAGGER_PER_SLOT = 0.06;
+const TENSION_THRESHOLDS = [0.18, 0.36, 0.5];
 const CORD_COLORS = ['#8C7A63', '#B5A186', '#6E5F4C'];
 const CORD_POSITIONS = [0, 0.5, 1];
 const SHADOW_COLORS = [
@@ -37,6 +41,18 @@ const FOCAL_GLOW_POSITIONS = [0, 1];
 
 function easeOutCubic(t) {
   return 1 - Math.pow(1 - t, 3);
+}
+
+function easeOutBack(t) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+function getRingRelativeSlot(ringPos, currentCount, ringSize) {
+  let relSlot = ((ringPos - currentCount) % ringSize + ringSize) % ringSize;
+  if (relSlot > ringSize / 2) relSlot -= ringSize;
+  return relSlot;
 }
 
 /**
@@ -72,7 +88,8 @@ export function getSlotOffset(slot, cascadeProgress) {
   const dist = Math.abs(slot);
   const delay = Math.min(0.4, Math.max(0, (dist - 1) * CASCADE_STAGGER_PER_SLOT));
   const staggeredRaw = Math.max(0, Math.min(1, (qRaw - delay) / (1 - delay)));
-  const q = easeOutCubic(staggeredRaw);
+  const isPushedSide = slot * dir > 0;
+  const q = isPushedSide ? easeOutBack(staggeredRaw) : easeOutCubic(staggeredRaw);
   return dir * q;
 }
 
@@ -179,9 +196,9 @@ function getCurveEndpoints(width, height, isVertical) {
     const midX = width / 2;
     const bulgeX = midX + Math.min(72, width * 0.22);
     return {
-      p0: { x: midX - 26, y: -36 },
+      p0: { x: midX - 26, y: -48 },
       p1: { x: bulgeX, y: height / 2 },
-      p2: { x: midX - 26, y: height + 36 },
+      p2: { x: midX - 26, y: height + 48 },
     };
   }
   const endY = height * 0.72;
@@ -239,19 +256,19 @@ function useSkiaSprite(source) {
 }
 
 const PHYSICS_NODE_COUNT = 11;
-const DIVIDER_SLOTS = [-1.5, 1.5];
 
 function TasbihBeadTrack({
   count = 0,
+  target = 33,
   material = 'olive',
   orientation = 'horizontal',
   onAdvance,
   isDark = false,
   isAtLimit = false,
+  hapticsEnabled = true,
 }) {
   const isVertical = orientation === 'vertical';
-  const defaultHeight = isVertical ? STAGE_HEIGHT_VERTICAL : STAGE_HEIGHT_HORIZONTAL;
-  const [stageSize, setStageSize] = useState({ width: SCREEN_WIDTH, height: defaultHeight });
+  const [stageSize, setStageSize] = useState({ width: SCREEN_WIDTH, height: STAGE_HEIGHT_HORIZONTAL });
 
   // Two-stage cascade progress in [-1, 1]
   // Stage 1 (0 -> 0.55): solo center bead push
@@ -260,6 +277,8 @@ function TasbihBeadTrack({
   const cascadeRafRef = useRef(null);
   const cascadeValueRef = useRef(0);
   const pendingAdvanceRef = useRef(false);
+  const collisionFiredRef = useRef(false);
+  const tensionStepRef = useRef(-1);
 
   // Coupled string physics engine
   const [, setPhysicsTick] = useState(0);
@@ -272,6 +291,12 @@ function TasbihBeadTrack({
   isVerticalRef.current = isVertical;
   const isAtLimitRef = useRef(isAtLimit);
   isAtLimitRef.current = isAtLimit;
+  const countRef = useRef(count);
+  countRef.current = count;
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const hapticsEnabledRef = useRef(hapticsEnabled);
+  hapticsEnabledRef.current = hapticsEnabled;
 
   const width = stageSize.width;
   const height = stageSize.height;
@@ -292,6 +317,17 @@ function TasbihBeadTrack({
     }
     return arr;
   }, [curve]);
+
+  const slotStepT = useMemo(() => {
+    let arcLength = 0;
+    for (let i = 1; i < restNodes.length; i += 1) {
+      arcLength += Math.hypot(
+        restNodes[i].x - restNodes[i - 1].x,
+        restNodes[i].y - restNodes[i - 1].y
+      );
+    }
+    return arcLength > 0 ? BEAD_SPACING_PX / arcLength : 0.145;
+  }, [restNodes]);
 
   const physicsRef = useRef(null);
   if (!physicsRef.current) {
@@ -333,6 +369,40 @@ function TasbihBeadTrack({
     physicsRafRef.current = requestAnimationFrame(tick);
   }, []);
 
+  const fireCollisionImpulse = useCallback((dir) => {
+    const isMilestone = targetRef.current !== null && countRef.current + 1 === targetRef.current;
+    triggerMagneticRelease(isMilestone, hapticsEnabledRef.current);
+
+    const engine = physicsRef.current;
+    if (!engine) return;
+    const nodes = engine.getNodes();
+    const centerIdx = Math.floor(PHYSICS_NODE_COUNT / 2);
+    const hitIdx = Math.max(1, Math.min(PHYSICS_NODE_COUNT - 2, centerIdx + (dir >= 0 ? 1 : -1)));
+    const hitNode = nodes[hitIdx];
+    const nextNode = nodes[Math.min(PHYSICS_NODE_COUNT - 1, hitIdx + 1)];
+    const prevNode = nodes[Math.max(0, hitIdx - 1)];
+    if (!hitNode || !nextNode || !prevNode) return;
+
+    const tx = nextNode.restX - prevNode.restX;
+    const ty = nextNode.restY - prevNode.restY;
+    const tLen = Math.hypot(tx, ty) || 1;
+    const ux = tx / tLen;
+    const uy = ty / tLen;
+    const nx = -uy;
+    const ny = ux;
+
+    const tangentKick = dir * 10;
+    const perpKnock = 6;
+    engine.grabNode(
+      hitIdx,
+      hitNode.restX + ux * tangentKick + nx * perpKnock,
+      hitNode.restY + uy * tangentKick + ny * perpKnock
+    );
+    engine.step(0.016);
+    engine.release();
+    startPhysicsLoop();
+  }, [startPhysicsLoop]);
+
   const animateCascadeToAdvance = useCallback((direction = 1, startMagnitude = null) => {
     if (cascadeRafRef.current) {
       cancelAnimationFrame(cascadeRafRef.current);
@@ -351,11 +421,16 @@ function TasbihBeadTrack({
     const duration = Math.max(140, Math.round(300 * remaining));
     const startTime = Date.now();
     pendingAdvanceRef.current = true;
+    collisionFiredRef.current = false;
 
     const tick = () => {
       const elapsed = Date.now() - startTime;
       const frac = Math.min(1, elapsed / duration);
       const nextP = startP + remaining * frac;
+      if (nextP >= CASCADE_STAGE1_END && !collisionFiredRef.current) {
+        collisionFiredRef.current = true;
+        fireCollisionImpulse(dir);
+      }
       const nextVal = dir * nextP;
       cascadeValueRef.current = nextVal;
       setCascadeProgress(nextVal);
@@ -372,7 +447,7 @@ function TasbihBeadTrack({
       }
     };
     cascadeRafRef.current = requestAnimationFrame(tick);
-  }, []);
+  }, [fireCollisionImpulse]);
 
   const flushPendingAdvance = useCallback(() => {
     if (cascadeRafRef.current) {
@@ -466,6 +541,7 @@ function TasbihBeadTrack({
       if (distToCenter <= 52) {
         touchModeRef.current = 'center';
         grabbedNodeRef.current = -1;
+        tensionStepRef.current = -1;
       } else {
         touchModeRef.current = 'string';
         const engine = physicsRef.current;
@@ -491,6 +567,15 @@ function TasbihBeadTrack({
       } else if (touchModeRef.current === 'center' && !isAtLimitRef.current) {
         const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
         const clamped = Math.max(-CASCADE_STAGE1_END, Math.min(CASCADE_STAGE1_END, delta / 75));
+        const absP = Math.abs(clamped);
+        let nextStep = -1;
+        for (let i = 0; i < TENSION_THRESHOLDS.length; i += 1) {
+          if (absP >= TENSION_THRESHOLDS[i]) nextStep = i;
+        }
+        if (nextStep > tensionStepRef.current) {
+          tensionStepRef.current = nextStep;
+          triggerMagneticTension(nextStep, hapticsEnabledRef.current);
+        }
         cascadeValueRef.current = clamped;
         setCascadeProgress(clamped);
       }
@@ -523,6 +608,7 @@ function TasbihBeadTrack({
       }
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
+      tensionStepRef.current = -1;
     },
     onPanResponderTerminate: () => {
       if (touchModeRef.current === 'string') {
@@ -532,6 +618,7 @@ function TasbihBeadTrack({
       animateSpringBack();
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
+      tensionStepRef.current = -1;
     },
   }), [animateSpringBack, flushPendingAdvance, startPhysicsLoop, triggerAdvance]);
 
@@ -550,13 +637,28 @@ function TasbihBeadTrack({
 
   const physicsNodes = physicsRef.current?.getNodes() || restNodes;
 
-  const rightDividerT = Math.max(
-    -0.2,
-    Math.min(1.2, 0.5 + (1.5 + getSlotOffset(1.5, cascadeProgress)) * SLOT_STEP_T)
-  );
-  const rightDividerPt = evalPolylineAt(physicsNodes, rightDividerT);
-  const tasselX = rightDividerPt.x;
-  const tasselY = rightDividerPt.y;
+  const ringSize = Math.max(12, target || 33);
+  const ringMarkers = useMemo(() => {
+    const markers = [
+      { id: 'imam', ringPos: 0.5, hasTassel: true },
+      { id: 'div1', ringPos: Math.round(ringSize / 3) + 0.5, hasTassel: false },
+      { id: 'div2', ringPos: Math.round((2 * ringSize) / 3) + 0.5, hasTassel: false },
+    ];
+    return markers
+      .map((m) => ({
+        ...m,
+        relSlot: getRingRelativeSlot(m.ringPos, count, ringSize),
+      }))
+      .filter((m) => m.relSlot >= -4.5 && m.relSlot <= 4.5);
+  }, [count, ringSize]);
+
+  const imamMarker = ringMarkers.find((m) => m.hasTassel) || null;
+  const imamT = imamMarker
+    ? 0.5 + (imamMarker.relSlot + getSlotOffset(imamMarker.relSlot, cascadeProgress)) * slotStepT
+    : null;
+  const imamPt = imamT !== null && imamT >= -0.2 && imamT <= 1.2
+    ? evalPolylineAt(physicsNodes, imamT)
+    : null;
 
   const renderSkiaStrand = () => {
     const {
@@ -603,16 +705,16 @@ function TasbihBeadTrack({
           <DashPathEffect intervals={[3, 4]} />
         </Path>
 
-        {/* Handcrafted woven silk & antique brass tassel hanging from right divider */}
-        {tasselSprite && (
+        {/* Handcrafted woven silk & antique brass tassel hanging from the Imam divider */}
+        {tasselSprite && imamPt && (
           <Group
-            origin={vec(tasselX, tasselY)}
+            origin={vec(imamPt.x, imamPt.y)}
             transform={[{ rotate: isVertical ? Math.PI / 2 : 0 }]}
           >
             <SkiaImage
               image={tasselSprite}
-              x={tasselX - 20}
-              y={tasselY - 2}
+              x={imamPt.x - 20}
+              y={imamPt.y - 2}
               width={40}
               height={64}
               fit="contain"
@@ -620,9 +722,9 @@ function TasbihBeadTrack({
           </Group>
         )}
 
-        {/* Carved antique hammered brass divider beads */}
-        {dividerSprite && DIVIDER_SLOTS.map((slot) => {
-          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * SLOT_STEP_T;
+        {/* Carved antique hammered brass divider beads placed persistently on the bead ring */}
+        {dividerSprite && ringMarkers.map((marker) => {
+          const t = 0.5 + (marker.relSlot + getSlotOffset(marker.relSlot, cascadeProgress)) * slotStepT;
           if (t < -0.15 || t > 1.15) return null;
           const pt = evalPolylineAt(physicsNodes, t);
           const cx = pt.x;
@@ -631,7 +733,7 @@ function TasbihBeadTrack({
           const divH = 29;
           return (
             <Group
-              key={`div-${slot}`}
+              key={`div-${marker.id}`}
               origin={vec(cx, cy)}
               transform={[{ rotate: pt.angle }]}
             >
@@ -649,7 +751,7 @@ function TasbihBeadTrack({
 
         {/* 60fps real studio-photographed bead sprites with fast radial shadows */}
         {BEAD_SLOT_INDICES.map((slot) => {
-          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * SLOT_STEP_T;
+          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * slotStepT;
           if (t < -0.18 || t > 1.18) return null;
           const pt = evalPolylineAt(physicsNodes, t);
           const cx = pt.x;
@@ -714,21 +816,14 @@ function TasbihBeadTrack({
       <View style={styles.fallbackCord} />
       <View style={styles.fallbackBeadRow}>
         {[-2, -1, 0, 1, 2].map((slot) => {
-          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * SLOT_STEP_T;
+          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * slotStepT;
           const r = getBeadRadius(t, 40);
           const diameter = Math.round(r * 2);
           const isFocal = slot === 0;
           const arcDip = Math.abs(slot) * Math.abs(slot) * 7;
+          const markerAfter = ringMarkers.find((m) => Math.abs(m.relSlot - (slot + 0.5)) < 0.01);
           return (
             <React.Fragment key={`fb-${slot}`}>
-              {slot === -1 && (
-                <Image
-                  testID="tasbih-brass-divider-left"
-                  source={DIVIDER_SPRITE}
-                  style={styles.fallbackDivider}
-                  resizeMode="contain"
-                />
-              )}
               <View
                 testID={`tasbih-bead-${isFocal ? 'center' : slot}`}
                 style={[
@@ -746,20 +841,22 @@ function TasbihBeadTrack({
                   resizeMode="contain"
                 />
               </View>
-              {slot === 1 && (
+              {markerAfter && (
                 <View style={styles.fallbackDividerTasselGroup}>
                   <Image
-                    testID="tasbih-brass-divider-right"
+                    testID={`tasbih-brass-divider-${markerAfter.id}`}
                     source={DIVIDER_SPRITE}
                     style={styles.fallbackDivider}
                     resizeMode="contain"
                   />
-                  <Image
-                    testID="tasbih-tassel"
-                    source={TASSEL_SPRITE}
-                    style={styles.fallbackTassel}
-                    resizeMode="contain"
-                  />
+                  {markerAfter.hasTassel && (
+                    <Image
+                      testID="tasbih-tassel"
+                      source={TASSEL_SPRITE}
+                      style={styles.fallbackTassel}
+                      resizeMode="contain"
+                    />
+                  )}
                 </View>
               )}
             </React.Fragment>
@@ -822,7 +919,8 @@ const styles = StyleSheet.create({
     height: STAGE_HEIGHT_HORIZONTAL,
   },
   containerVertical: {
-    height: STAGE_HEIGHT_VERTICAL,
+    flex: 1,
+    width: '100%',
   },
   stagePressable: {
     flex: 1,

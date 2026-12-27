@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -8,7 +7,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  Vibration,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -88,6 +86,7 @@ export default function TasbihScreen() {
   } = useTasbih();
 
   const [dhikrModalVisible, setDhikrModalVisible] = useState(false);
+  const [resetModalVisible, setResetModalVisible] = useState(false);
   const [customTargetInput, setCustomTargetInput] = useState('');
 
   const isDark = theme.mode === 'dark';
@@ -98,11 +97,7 @@ export default function TasbihScreen() {
   const targetLabel = target === null ? '∞' : String(target);
 
   const handleAdvance = () => {
-    const result = increment();
-    if (result?.limitReached) return;
-    if (hapticsEnabled) {
-      Vibration.vibrate?.(result?.milestoneReached ? 60 : 12);
-    }
+    increment();
   };
 
   const handleToggleOrientation = () => {
@@ -126,18 +121,12 @@ export default function TasbihScreen() {
 
   const handleConfirmReset = () => {
     if (count === 0) return;
-    Alert.alert(
-      'Reset Tasbih?',
-      `This will reset your current count (${count}) back to 0.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset',
-          style: 'destructive',
-          onPress: () => reset(),
-        },
-      ]
-    );
+    setResetModalVisible(true);
+  };
+
+  const handleResetConfirmed = () => {
+    setResetModalVisible(false);
+    reset();
   };
 
   const statusPillText = `${activeDhikr.transliteration} · Tap to change`;
@@ -240,11 +229,13 @@ export default function TasbihScreen() {
         >
           <TasbihBeadTrack
             count={count}
+            target={target}
             material={material}
             orientation={orientation}
             onAdvance={handleAdvance}
             isDark={isDark}
             isAtLimit={isAtLimit}
+            hapticsEnabled={hapticsEnabled}
           />
         </View>
 
@@ -260,7 +251,15 @@ export default function TasbihScreen() {
               accessibilityLabel="Reset Tasbih count"
               onPress={handleConfirmReset}
               hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+              style={[
+                styles.resetPill,
+                {
+                  backgroundColor: colors.containerLow,
+                  borderColor: colors.border,
+                },
+              ]}
             >
+              <Ionicons name="refresh" size={14} color={colors.primary} />
               <Text style={[styles.resetText, { color: colors.primary }]}>Reset</Text>
             </TouchableOpacity>
           </View>
@@ -451,6 +450,70 @@ export default function TasbihScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Custom Reset Confirmation Modal */}
+      <Modal
+        visible={resetModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setResetModalVisible(false)}
+      >
+        <View style={[styles.resetModalBackdrop, { backgroundColor: colors.backdrop }]}>
+          <Pressable
+            testID="tasbih-reset-backdrop"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setResetModalVisible(false)}
+          />
+          <View
+            testID="tasbih-reset-modal"
+            style={[
+              styles.resetModalCard,
+              {
+                backgroundColor: colors.sheetBg,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.resetModalTitle, { color: colors.ink }]}>
+              Reset Tasbih?
+            </Text>
+            <Text style={[styles.resetModalMessage, { color: colors.muted }]}>
+              {`Reset "${activeDhikr.transliteration}" count (${count}) back to 0?`}
+            </Text>
+            <View style={styles.resetModalActions}>
+              <TouchableOpacity
+                testID="tasbih-reset-cancel"
+                accessibilityRole="button"
+                accessibilityLabel="Cancel reset"
+                onPress={() => setResetModalVisible(false)}
+                style={[
+                  styles.resetModalCancelBtn,
+                  {
+                    backgroundColor: colors.rowBg,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.resetModalCancelText, { color: colors.ink }]}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="tasbih-reset-confirm"
+                accessibilityRole="button"
+                accessibilityLabel="Reset Counter"
+                onPress={handleResetConfirmed}
+                style={[
+                  styles.resetModalConfirmBtn,
+                  { backgroundColor: colors.primary },
+                ]}
+              >
+                <Text style={styles.resetModalConfirmText}>Reset Counter</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -579,6 +642,15 @@ const styles = StyleSheet.create({
     fontFamily: 'Syne-Bold',
     fontSize: 12,
     lineHeight: 16,
+  },
+  resetPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   resetText: {
     fontFamily: 'Syne-Bold',
@@ -725,6 +797,68 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   customTargetApplyText: {
+    fontFamily: 'Syne-Bold',
+    fontSize: 13,
+    color: '#FFFFFF',
+  },
+  resetModalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  resetModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 18,
+    gap: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 16,
+  },
+  resetModalTitle: {
+    fontFamily: 'Unbounded-Bold',
+    fontSize: 17,
+    lineHeight: 22,
+  },
+  resetModalMessage: {
+    fontFamily: 'Syne-Regular',
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  resetModalActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 8,
+  },
+  resetModalCancelBtn: {
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetModalCancelText: {
+    fontFamily: 'Syne-Bold',
+    fontSize: 13,
+  },
+  resetModalConfirmBtn: {
+    height: 40,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetModalConfirmText: {
     fontFamily: 'Syne-Bold',
     fontSize: 13,
     color: '#FFFFFF',

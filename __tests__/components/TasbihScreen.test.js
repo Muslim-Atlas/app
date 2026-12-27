@@ -1,5 +1,4 @@
 import React from 'react';
-import { Alert } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import TasbihScreen from '../../src/screens/TasbihScreen';
 import { TasbihProvider } from '../../src/context/TasbihContext';
@@ -294,9 +293,8 @@ describe('TasbihScreen', () => {
     });
   });
 
-  it('prompts confirmation before resetting non-zero count', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const { getByTestId, queryByTestId } = renderScreen();
+  it('opens custom reset modal before resetting non-zero count and supports cancel & confirm', async () => {
+    const { getByTestId, getByText, queryByTestId } = renderScreen();
 
     simulateGesture(getByTestId('tasbih-bead-arc'), { dx: 48, dy: 0, durationMs: 120 });
     act(() => {
@@ -306,24 +304,29 @@ describe('TasbihScreen', () => {
 
     fireEvent.press(getByTestId('tasbih-reset-button'));
 
-    expect(alertSpy).toHaveBeenCalledWith(
-      'Reset Tasbih?',
-      'This will reset your current count (1) back to 0.',
-      expect.any(Array)
-    );
-
-    const buttons = alertSpy.mock.calls[0][2];
-    const resetAction = buttons.find((b) => b.text === 'Reset');
-    act(() => {
-      resetAction.onPress();
+    await waitFor(() => {
+      expect(getByTestId('tasbih-reset-modal')).toBeTruthy();
+      expect(getByText('Reset Tasbih?')).toBeTruthy();
+      expect(getByText('Reset "SubhanAllah" count (1) back to 0?')).toBeTruthy();
     });
 
+    // Cancel keeps count intact and closes modal
+    fireEvent.press(getByTestId('tasbih-reset-cancel'));
     await waitFor(() => {
+      expect(queryByTestId('tasbih-reset-modal')).toBeNull();
+      expect(getByTestId('tasbih-count').props.children).toBe(1);
+    });
+
+    // Re-open and confirm resets count to 0
+    fireEvent.press(getByTestId('tasbih-reset-button'));
+    await waitFor(() => expect(getByTestId('tasbih-reset-modal')).toBeTruthy());
+    fireEvent.press(getByTestId('tasbih-reset-confirm'));
+
+    await waitFor(() => {
+      expect(queryByTestId('tasbih-reset-modal')).toBeNull();
       expect(getByTestId('tasbih-count').props.children).toBe(0);
       expect(queryByTestId('tasbih-center-bead-count')).toBeNull();
     });
-
-    alertSpy.mockRestore();
   });
 
   it('uses expected light theme token values without error', () => {
