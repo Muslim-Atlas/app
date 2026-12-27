@@ -48,6 +48,11 @@ export const MosqueProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [firebaseData, setFirebaseData] = useState({});
   const discoveryRequestRef = useRef({ mosque: 0, food: 0 });
+  const lastDiscoveryRef = useRef({
+    mosque: { cell: null, timestamp: 0 },
+    food: { cell: null, timestamp: 0 },
+  });
+  const refreshGenerationRef = useRef(0);
   const searchOriginRef = useRef(searchOrigin);
   const mosquesRef = useRef(mosques);
   const halalFoodRef = useRef(halalFood);
@@ -314,12 +319,15 @@ export const MosqueProvider = ({ children }) => {
         radius: resolvedRadius,
       });
 
-      if (requestId === discoveryRequestRef.current.mosque) setMosques((prev) => {
-        if (prev.length !== 1) return displayPlaces;
-        const byId = new Map(displayPlaces.map((place) => [place.id, place]));
-        prev.forEach((place) => { if (!byId.has(place.id)) byId.set(place.id, place); });
-        return [...byId.values()];
-      });
+      if (requestId === discoveryRequestRef.current.mosque) {
+        lastDiscoveryRef.current.mosque = { cell: getGridCellKey(safeLat, safeLng), timestamp: Date.now() };
+        setMosques((prev) => {
+          if (prev.length !== 1) return displayPlaces;
+          const byId = new Map(displayPlaces.map((place) => [place.id, place]));
+          prev.forEach((place) => { if (!byId.has(place.id)) byId.set(place.id, place); });
+          return [...byId.values()];
+        });
+      }
       if (!searchOrigin && requestId === discoveryRequestRef.current.mosque) {
         saveDataToCache(displayPlaces, halalFood, targetRefLocation);
       }
@@ -504,10 +512,13 @@ export const MosqueProvider = ({ children }) => {
         radius: resolvedRadius,
       });
 
-      if (requestId === discoveryRequestRef.current.food) setHalalFood((prev) =>
-        prev.length === displayPlaces.length && prev.every((place, index) => place.id === displayPlaces[index]?.id)
-          ? prev : displayPlaces
-      );
+      if (requestId === discoveryRequestRef.current.food) {
+        lastDiscoveryRef.current.food = { cell: getGridCellKey(safeLat, safeLng), timestamp: Date.now() };
+        setHalalFood((prev) =>
+          prev.length === displayPlaces.length && prev.every((place, index) => place.id === displayPlaces[index]?.id)
+            ? prev : displayPlaces
+        );
+      }
       if (!searchOrigin && requestId === discoveryRequestRef.current.food) {
         AsyncStorage.setItem('@cached_halalfood', JSON.stringify(displayPlaces)).catch(console.warn);
       }
@@ -759,6 +770,8 @@ export const MosqueProvider = ({ children }) => {
         return { skipped: true, reason: 'cooldown' };
       }
 
+      const myGeneration = ++refreshGenerationRef.current;
+
       let loc = locationOverride;
       if (!loc) {
         const { status } = await Location.getForegroundPermissionsAsync();
@@ -770,6 +783,7 @@ export const MosqueProvider = ({ children }) => {
         ]);
       }
 
+      if (myGeneration !== refreshGenerationRef.current) return null;
       if (!loc?.coords) return null;
       if (isManual) {
         lastRefreshTimestamp.current = Date.now();
@@ -799,6 +813,8 @@ export const MosqueProvider = ({ children }) => {
         await reverseGeocodeCoords(newLat, newLng);
       }
 
+      if (myGeneration !== refreshGenerationRef.current) return null;
+
       // Grid-gated, cache-aware places handling
       if (searchOriginRef.current === null) {
         const [cachedMosques, cachedFood] = respectCache
@@ -808,31 +824,61 @@ export const MosqueProvider = ({ children }) => {
             ])
           : [null, null];
 
-        const hasWarmCellCache = respectCache && Boolean(cachedMosques && cachedFood);
-        const hasWarmInMemory =
-          respectCache &&
-          !isNewGridCell &&
-          mosquesRef.current.length > 0 &&
-          halalFoodRef.current.length > 0;
-        const hasWarmCache = hasWarmCellCache || hasWarmInMemory;
+        // Recheck after async cache reads: reject superseded refreshes or explicit search origins
+        if (myGeneration !== refreshGenerationRef.current) return null;
+        if (searchOriginRef.current !== null) {
+          updateAppWidgets().catch(console.warn);
+          return loc;
+        }
 
-        if (hasWarmCache) {
-          if (hasWarmCellCache && (isNewGridCell || movedDistance > 200 || mosquesRef.current.length === 0)) {
-            setMosques(resortCachedItems(cachedMosques.places, newLat, newLng));
-          } else if (movedDistance > 200) {
+        const nowMs = Date.now();
+        const mosqueDiscoveryFresh =
+          lastDiscoveryRef.current.mosque.cell === newCell &&
+          nowMs - lastDiscoveryRef.current.mosque.timestamp < DISCOVERY_CACHE_TTL_MS &&
+          mosquesRef.current.length > 0;
+        const foodDiscoveryFresh =
+          lastDiscoveryRef.current.food.cell === newCell &&
+          nowMs - lastDiscoveryRef.current.food.timestamp < DISCOVERY_CACHE_TTL_MS &&
+          halalFoodRef.current.length > 0;
+
+        const filterResorted = (places) =>
+          filterByTownRadius(resortCachedItems(places, newLat, newLng), undefined, { lat: newLat, lng: newLng }).places;
+
+        const shouldClear = !respectCache;
+        const pendingSearches = [];
+
+        if (respectCache && cachedMosques) {
+          if (isNewGridCell || movedDistance > 200 || mosquesRef.current.length === 0 || !mosqueDiscoveryFresh) {
+            setMosques(filterResorted(cachedMosques.places));
+            lastDiscoveryRef.current.mosque = { cell: newCell, timestamp: cachedMosques.timestamp || Date.now() };
+          }
+        } else if (respectCache && mosqueDiscoveryFresh) {
+          if (movedDistance > 200) {
             setMosques(prevItems => resortCachedItems(prevItems, newLat, newLng));
           }
-          if (hasWarmCellCache && (isNewGridCell || movedDistance > 200 || halalFoodRef.current.length === 0)) {
-            setHalalFood(resortCachedItems(cachedFood.places, newLat, newLng));
-          } else if (movedDistance > 200) {
+        } else {
+          pendingSearches.push(
+            searchArea(newLat, newLng, MAX_DISCOVERY_RADIUS_METERS, loc, MAX_RESULT_COUNT, shouldClear)
+          );
+        }
+
+        if (respectCache && cachedFood) {
+          if (isNewGridCell || movedDistance > 200 || halalFoodRef.current.length === 0 || !foodDiscoveryFresh) {
+            setHalalFood(filterResorted(cachedFood.places));
+            lastDiscoveryRef.current.food = { cell: newCell, timestamp: cachedFood.timestamp || Date.now() };
+          }
+        } else if (respectCache && foodDiscoveryFresh) {
+          if (movedDistance > 200) {
             setHalalFood(prevItems => resortCachedItems(prevItems, newLat, newLng));
           }
         } else {
-          const shouldClear = !respectCache;
-          await Promise.all([
-            searchArea(newLat, newLng, MAX_DISCOVERY_RADIUS_METERS, loc, MAX_RESULT_COUNT, shouldClear),
-            searchHalalFood(newLat, newLng, loc, MAX_RESULT_COUNT, shouldClear),
-          ]);
+          pendingSearches.push(
+            searchHalalFood(newLat, newLng, loc, MAX_RESULT_COUNT, shouldClear)
+          );
+        }
+
+        if (pendingSearches.length > 0) {
+          await Promise.all(pendingSearches);
         }
       }
 

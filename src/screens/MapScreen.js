@@ -160,7 +160,7 @@ export default function MapScreen({ route, navigation }) {
   const isNavigatingRef = useRef(false);
   const savedCamera = useRef(null);
   const liveCameraState = useRef(null);
-  const lastAutoFetchedCoords = useRef(null);
+  const lastAutoFetchedCoords = useRef({ mosque: null, food: null });
   const isAutoFetchingRef = useRef(false);
   const pendingSheetOpenRef = useRef(false);
   const [sheetRequestId, setSheetRequestId] = useState(0);
@@ -482,14 +482,15 @@ export default function MapScreen({ route, navigation }) {
     if (typeof lat !== 'number' || typeof lng !== 'number') return;
 
     // If we already have mosques/food loaded from cache for this location, mark as fetched
-    if (lastAutoFetchedCoords.current === null && mosques.length > 0 && halalFood.length > 0 && !searchOrigin) {
-      lastAutoFetchedCoords.current = { lat, lng };
+    if (!lastAutoFetchedCoords.current.mosque && !lastAutoFetchedCoords.current.food && mosques.length > 0 && halalFood.length > 0 && !searchOrigin) {
+      lastAutoFetchedCoords.current.mosque = { lat, lng };
+      lastAutoFetchedCoords.current.food = { lat, lng };
       return;
     }
 
     // If switching to food and no food is loaded yet, fetch it on-demand
     if (activeCategory === 'food' && halalFood.length === 0 && !isAutoFetchingRef.current) {
-      lastAutoFetchedCoords.current = { lat, lng };
+      lastAutoFetchedCoords.current.food = { lat, lng };
       isAutoFetchingRef.current = true;
       searchHalalFood(lat, lng, origin, 20, false).finally(() => {
         isAutoFetchingRef.current = false;
@@ -499,7 +500,7 @@ export default function MapScreen({ route, navigation }) {
 
     // Symmetrically handle mosque category when no mosques are loaded yet
     if (activeCategory === 'mosque' && mosques.length === 0 && !isAutoFetchingRef.current) {
-      lastAutoFetchedCoords.current = { lat, lng };
+      lastAutoFetchedCoords.current.mosque = { lat, lng };
       isAutoFetchingRef.current = true;
       searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, false).finally(() => {
         isAutoFetchingRef.current = false;
@@ -507,18 +508,26 @@ export default function MapScreen({ route, navigation }) {
       return;
     }
 
-    const prev = lastAutoFetchedCoords.current;
-    const isNewGridCell = !prev || gridKey(prev.lat, prev.lng) !== gridKey(lat, lng);
+    const prevMosque = lastAutoFetchedCoords.current.mosque;
+    const prevFood = lastAutoFetchedCoords.current.food;
+    const isNewMosqueCell = !prevMosque || gridKey(prevMosque.lat, prevMosque.lng) !== gridKey(lat, lng);
+    const isNewFoodCell = !prevFood || gridKey(prevFood.lat, prevFood.lng) !== gridKey(lat, lng);
 
-    // Fetch if coordinates have never been fetched or moved into a different ~1.1 km grid cell
-    if (isNewGridCell && !isAutoFetchingRef.current) {
-      lastAutoFetchedCoords.current = { lat, lng };
+    // Fetch each category whose grid cell is new or never fetched
+    if ((isNewMosqueCell || isNewFoodCell) && !isAutoFetchingRef.current) {
+      const pending = [];
       isAutoFetchingRef.current = true;
 
-      Promise.all([
-        searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, false),
-        searchHalalFood(lat, lng, origin, 20, false),
-      ]).finally(() => {
+      if (isNewMosqueCell) {
+        lastAutoFetchedCoords.current.mosque = { lat, lng };
+        pending.push(searchArea(lat, lng, MAX_RADIUS_METERS, origin, 20, false));
+      }
+      if (isNewFoodCell) {
+        lastAutoFetchedCoords.current.food = { lat, lng };
+        pending.push(searchHalalFood(lat, lng, origin, 20, false));
+      }
+
+      Promise.all(pending).finally(() => {
         isAutoFetchingRef.current = false;
       });
     }

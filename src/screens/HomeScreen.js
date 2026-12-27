@@ -59,15 +59,22 @@ export default function HomeScreen({ navigation }) {
     return () => clearInterval(timer);
   }, []);
 
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+
   const handleRefresh = async () => {
-    const activeCoords = userLocation?.coords;
-    if (activeCoords) {
-      await fetchPrayerTimes(activeCoords.latitude, activeCoords.longitude);
-    }
-    if (typeof refreshUserLocation === 'function') {
-      await refreshUserLocation({ respectCache: true });
-    } else if (typeof forceRefreshData === 'function') {
-      await forceRefreshData();
+    setIsManualRefreshing(true);
+    try {
+      const activeCoords = userLocation?.coords;
+      if (activeCoords) {
+        await fetchPrayerTimes(activeCoords.latitude, activeCoords.longitude);
+      }
+      if (typeof refreshUserLocation === 'function') {
+        await refreshUserLocation({ respectCache: true });
+      } else if (typeof forceRefreshData === 'function') {
+        await forceRefreshData();
+      }
+    } finally {
+      setIsManualRefreshing(false);
     }
   };
 
@@ -818,7 +825,7 @@ export default function HomeScreen({ navigation }) {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={isRefreshing}
+            refreshing={isRefreshing || isManualRefreshing}
             onRefresh={handleRefresh}
             tintColor={theme.primary}
             colors={[theme.primary]}
