@@ -559,6 +559,7 @@ function TasbihBeadTrack({
     const blockedForward = isForward && isAtLimitRef.current;
     const blockedBackward = !isForward && countRef.current <= 0;
     if (blockedForward || blockedBackward) {
+      animateSpringBack();
       // Gentle elastic tug when at target limit or zero
       const centerIdx = Math.floor(PHYSICS_NODE_COUNT / 2);
       const engine = physicsRef.current;
@@ -579,7 +580,7 @@ function TasbihBeadTrack({
       return;
     }
     animateCascadeToAdvance(direction);
-  }, [animateCascadeToAdvance, startPhysicsLoop]);
+  }, [animateCascadeToAdvance, animateSpringBack, startPhysicsLoop]);
 
   const touchModeRef = useRef('none'); // 'center' | 'string'
   const grabbedNodeRef = useRef(-1);
