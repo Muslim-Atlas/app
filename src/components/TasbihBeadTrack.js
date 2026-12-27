@@ -21,7 +21,51 @@ const TAP_SLOP = 10;
 // Extra slots beyond 0 and 1 ensure beads continuously enter/exit off-screen.
 const BEAD_SLOT_INDICES = Object.freeze([-4, -3, -2, -1, 0, 1, 2, 3, 4]);
 const SLOT_STEP_T = 0.145;
+const CASCADE_STAGE1_END = 0.55;
+const CASCADE_STAGE1_CENTER_OFFSET = 0.85;
+const CASCADE_STAGGER_PER_SLOT = 0.06;
 const BRASS_COLORS = ['#FDE68A', '#D97706', '#92400E', '#F59E0B'];
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+/**
+ * Two-stage realistic tasbih cascade offset (in slot units) for a given slot
+ * and continuous cascadeProgress in [-1, 1].
+ *
+ * Stage 1 (p in 0.0 -> 0.55): ONLY the center bead (slot === 0) moves up to
+ * 0.85 slots until it touches the neighbor. All other beads/dividers/tassel
+ * stay completely stationary.
+ *
+ * Stage 2 (p in 0.55 -> 1.0): Center bead finishes 0.85 -> 1.0 while pushed-side
+ * and trailing-side beads ripple forward 0.0 -> 1.0 with a slight per-slot stagger.
+ */
+export function getSlotOffset(slot, cascadeProgress) {
+  if (!cascadeProgress) return 0;
+  const dir = cascadeProgress >= 0 ? 1 : -1;
+  const p = Math.min(1, Math.abs(cascadeProgress));
+  if (p <= 0) return 0;
+
+  if (p <= CASCADE_STAGE1_END) {
+    if (slot === 0) {
+      return dir * (p / CASCADE_STAGE1_END) * CASCADE_STAGE1_CENTER_OFFSET;
+    }
+    return 0;
+  }
+
+  const qRaw = (p - CASCADE_STAGE1_END) / (1 - CASCADE_STAGE1_END);
+  if (slot === 0) {
+    const q = easeOutCubic(qRaw);
+    return dir * (CASCADE_STAGE1_CENTER_OFFSET + q * (1 - CASCADE_STAGE1_CENTER_OFFSET));
+  }
+
+  const dist = Math.abs(slot);
+  const delay = Math.min(0.4, Math.max(0, (dist - 1) * CASCADE_STAGGER_PER_SLOT));
+  const staggeredRaw = Math.max(0, Math.min(1, (qRaw - delay) / (1 - delay)));
+  const q = easeOutCubic(staggeredRaw);
+  return dir * q;
+}
 const BRASS_POSITIONS = [0, 0.45, 0.85, 1];
 const CORD_COLORS = ['#8C7A63', '#B5A186', '#6E5F4C'];
 const CORD_POSITIONS = [0, 0.5, 1];
@@ -198,10 +242,13 @@ export default function TasbihBeadTrack({
   const defaultHeight = isVertical ? STAGE_HEIGHT_VERTICAL : STAGE_HEIGHT_HORIZONTAL;
   const [stageSize, setStageSize] = useState({ width: SCREEN_WIDTH, height: defaultHeight });
 
-  // Continuous bead sliding phase (animates 0 -> 1 or -1 -> 0 along curve on advance)
-  const [slidePhase, setSlidePhase] = useState(0);
-  const slideRafRef = useRef(null);
-  const slideValueRef = useRef(0);
+  // Two-stage cascade progress in [-1, 1]
+  // Stage 1 (0 -> 0.55): solo center bead push
+  // Stage 2 (0.55 -> 1.0): bump & chain cascade
+  const [cascadeProgress, setCascadeProgress] = useState(0);
+  const cascadeRafRef = useRef(null);
+  const cascadeValueRef = useRef(0);
+  const pendingAdvanceRef = useRef(false);
 
   // Coupled string physics engine
   const [, setPhysicsTick] = useState(0);
@@ -275,39 +322,81 @@ export default function TasbihBeadTrack({
     physicsRafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  const animateSlide = useCallback((direction = 1) => {
-    if (slideRafRef.current) {
-      cancelAnimationFrame(slideRafRef.current);
-      slideRafRef.current = null;
+  const animateCascadeToAdvance = useCallback((direction = 1, startMagnitude = null) => {
+    if (cascadeRafRef.current) {
+      cancelAnimationFrame(cascadeRafRef.current);
+      cascadeRafRef.current = null;
+      if (pendingAdvanceRef.current) {
+        pendingAdvanceRef.current = false;
+        onAdvanceRef.current?.();
+      }
     }
-    const startPhase = direction >= 0 ? -1 : 1;
-    const duration = 260;
+    const dir = direction >= 0 ? 1 : -1;
+    const current = cascadeValueRef.current;
+    const startP = startMagnitude !== null
+      ? Math.max(0, Math.min(1, startMagnitude))
+      : (current * dir > 0 ? Math.min(1, Math.abs(current)) : 0);
+    const remaining = 1 - startP;
+    const duration = Math.max(140, Math.round(300 * remaining));
     const startTime = Date.now();
-    slideValueRef.current = startPhase;
-    setSlidePhase(startPhase);
+    pendingAdvanceRef.current = true;
 
     const tick = () => {
       const elapsed = Date.now() - startTime;
-      const progress = Math.min(1, elapsed / duration);
-      // Ease-out cubic for crisp physical settle
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const next = startPhase * (1 - eased);
-      slideValueRef.current = next;
-      setSlidePhase(next);
-      if (progress < 1) {
-        slideRafRef.current = requestAnimationFrame(tick);
+      const frac = Math.min(1, elapsed / duration);
+      const nextP = startP + remaining * frac;
+      const nextVal = dir * nextP;
+      cascadeValueRef.current = nextVal;
+      setCascadeProgress(nextVal);
+      if (frac < 1) {
+        cascadeRafRef.current = requestAnimationFrame(tick);
       } else {
-        slideValueRef.current = 0;
-        setSlidePhase(0);
-        slideRafRef.current = null;
+        cascadeRafRef.current = null;
+        if (pendingAdvanceRef.current) {
+          pendingAdvanceRef.current = false;
+          onAdvanceRef.current?.();
+        }
+        cascadeValueRef.current = 0;
+        setCascadeProgress(0);
       }
     };
-    slideRafRef.current = requestAnimationFrame(tick);
+    cascadeRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const animateSpringBack = useCallback(() => {
+    if (cascadeRafRef.current) {
+      cancelAnimationFrame(cascadeRafRef.current);
+      cascadeRafRef.current = null;
+    }
+    const startVal = cascadeValueRef.current;
+    if (Math.abs(startVal) < 0.005) {
+      cascadeValueRef.current = 0;
+      setCascadeProgress(0);
+      return;
+    }
+    const duration = 180;
+    const startTime = Date.now();
+    const tick = () => {
+      const elapsed = Date.now() - startTime;
+      const frac = Math.min(1, elapsed / duration);
+      const eased = easeOutCubic(frac);
+      const nextVal = startVal * (1 - eased);
+      cascadeValueRef.current = nextVal;
+      setCascadeProgress(nextVal);
+      if (frac < 1) {
+        cascadeRafRef.current = requestAnimationFrame(tick);
+      } else {
+        cascadeValueRef.current = 0;
+        setCascadeProgress(0);
+        cascadeRafRef.current = null;
+      }
+    };
+    cascadeRafRef.current = requestAnimationFrame(tick);
   }, []);
 
   useEffect(() => () => {
     if (physicsRafRef.current) cancelAnimationFrame(physicsRafRef.current);
-    if (slideRafRef.current) cancelAnimationFrame(slideRafRef.current);
+    if (cascadeRafRef.current) cancelAnimationFrame(cascadeRafRef.current);
   }, []);
 
   const triggerAdvance = useCallback((direction = 1) => {
@@ -331,9 +420,8 @@ export default function TasbihBeadTrack({
       }
       return;
     }
-    animateSlide(direction);
-    onAdvanceRef.current?.();
-  }, [animateSlide, startPhysicsLoop]);
+    animateCascadeToAdvance(direction);
+  }, [animateCascadeToAdvance, startPhysicsLoop]);
 
   const touchModeRef = useRef('none'); // 'center' | 'string'
   const grabbedNodeRef = useRef(-1);
@@ -382,9 +470,9 @@ export default function TasbihBeadTrack({
         }
       } else if (touchModeRef.current === 'center' && !isAtLimitRef.current) {
         const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
-        const clamped = Math.max(-0.85, Math.min(0.85, delta / 75));
-        slideValueRef.current = clamped;
-        setSlidePhase(clamped);
+        const clamped = Math.max(-CASCADE_STAGE1_END, Math.min(CASCADE_STAGE1_END, delta / 75));
+        cascadeValueRef.current = clamped;
+        setCascadeProgress(clamped);
       }
     },
     onPanResponderRelease: (_, gestureState) => {
@@ -397,8 +485,7 @@ export default function TasbihBeadTrack({
         } else if (Math.abs(delta) >= SWIPE_THRESHOLD || Math.abs(velocity) >= 0.45) {
           triggerAdvance(delta >= 0 ? 1 : -1);
         } else {
-          setSlidePhase(0);
-          slideValueRef.current = 0;
+          animateSpringBack();
         }
       } else if (touchModeRef.current === 'string') {
         const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
@@ -421,12 +508,11 @@ export default function TasbihBeadTrack({
         physicsRef.current?.release();
         startPhysicsLoop();
       }
-      setSlidePhase(0);
-      slideValueRef.current = 0;
+      animateSpringBack();
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
     },
-  }), [startPhysicsLoop, triggerAdvance]);
+  }), [animateSpringBack, startPhysicsLoop, triggerAdvance]);
 
   const handleStageLayout = (event) => {
     const { width: nextW, height: nextH } = event.nativeEvent.layout;
@@ -440,13 +526,18 @@ export default function TasbihBeadTrack({
   const cordSvgPath = buildCordSvgPath(physicsNodes);
 
   // Center focal bead position locked 1:1 to exact rendered cord polyline
-  const focalT = 0.5 + slidePhase * SLOT_STEP_T;
-  const centerBeadPt = evalPolylineAt(physicsNodes, focalT);
-  const centerBeadX = centerBeadPt.x;
-  const centerBeadY = centerBeadPt.y;
+  const focalBeadPos = evalPolylineAt(
+    physicsNodes,
+    0.5 + getSlotOffset(0, cascadeProgress) * SLOT_STEP_T
+  );
+  const centerBeadX = focalBeadPos.x;
+  const centerBeadY = focalBeadPos.y;
 
   const dividerSlots = [-1.5, 1.5];
-  const rightDividerT = Math.max(-0.2, Math.min(1.2, 0.5 + (1.5 + slidePhase) * SLOT_STEP_T));
+  const rightDividerT = Math.max(
+    -0.2,
+    Math.min(1.2, 0.5 + (1.5 + getSlotOffset(1.5, cascadeProgress)) * SLOT_STEP_T)
+  );
   const rightDividerPt = evalPolylineAt(physicsNodes, rightDividerT);
   const tasselX = rightDividerPt.x;
   const tasselY = rightDividerPt.y;
@@ -476,7 +567,10 @@ export default function TasbihBeadTrack({
       : `M ${tasselX} ${tasselY} L ${tasselX - 6} ${tasselY + 34} M ${tasselX} ${tasselY} L ${tasselX - 2} ${tasselY + 37} M ${tasselX} ${tasselY} L ${tasselX + 2} ${tasselY + 37} M ${tasselX} ${tasselY} L ${tasselX + 6} ${tasselY + 34}`;
 
     return (
-      <Canvas style={{ width, height }} pointerEvents="none">
+      <Canvas
+        style={{ position: 'absolute', top: 0, left: 0, width, height }}
+        pointerEvents="none"
+      >
         {/* Continuous braided cord spanning edge-to-edge */}
         <Path
           path={cordSvgPath}
@@ -519,7 +613,7 @@ export default function TasbihBeadTrack({
 
         {/* Sliding brass divider beads */}
         {dividerSlots.map((slot) => {
-          const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
+          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * SLOT_STEP_T;
           if (t < -0.15 || t > 1.15) return null;
           const pt = evalPolylineAt(physicsNodes, t);
           const cx = pt.x;
@@ -547,7 +641,7 @@ export default function TasbihBeadTrack({
 
         {/* Sliding 3D photographic-textured beads extending off-screen */}
         {BEAD_SLOT_INDICES.map((slot) => {
-          const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
+          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * SLOT_STEP_T;
           if (t < -0.18 || t > 1.18) return null;
           const pt = evalPolylineAt(physicsNodes, t);
           const cx = pt.x;
@@ -661,7 +755,7 @@ export default function TasbihBeadTrack({
       <View style={styles.fallbackCord} />
       <View style={styles.fallbackBeadRow}>
         {[-2, -1, 0, 1, 2].map((slot) => {
-          const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
+          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * SLOT_STEP_T;
           const r = getBeadRadius(t, 30);
           const diameter = Math.round(r * 2);
           const isFocal = slot === 0;
