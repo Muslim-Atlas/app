@@ -168,6 +168,7 @@ describe('TasbihScreen', () => {
     expect(getByTestId('tasbih-bead-arc')).toBeTruthy();
     expect(queryByTestId('tasbih-center-bead-count')).toBeNull();
     expect(getByText('Swipe bead to count')).toBeTruthy();
+    expect(getByTestId('tasbih-swipe-arrow')).toBeTruthy();
     expect(queryByText(/or tap bead/i)).toBeNull();
 
     // 5-column Bead Style Picker with real transparent bead sprites & Reset
@@ -326,6 +327,86 @@ describe('TasbihScreen', () => {
       expect(queryByTestId('tasbih-reset-modal')).toBeNull();
       expect(getByTestId('tasbih-count').props.children).toBe(0);
       expect(queryByTestId('tasbih-center-bead-count')).toBeNull();
+    });
+  });
+
+  it('locks increment direction from the first swipe (left→right) and decrements opposite', async () => {
+    const { getByTestId } = renderScreen();
+    const arc = getByTestId('tasbih-bead-arc');
+
+    // First swipe left→right locks +1 direction and increments to 1
+    simulateGesture(arc, { dx: 48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByTestId('tasbih-count').props.children).toBe(1);
+
+    // Second swipe left→right increments to 2
+    simulateGesture(arc, { dx: 48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByTestId('tasbih-count').props.children).toBe(2);
+
+    // Opposite swipe right→left decrements to 1
+    simulateGesture(arc, { dx: -48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByTestId('tasbih-count').props.children).toBe(1);
+  });
+
+  it('locks increment direction from the first swipe (right→left) and decrements opposite', async () => {
+    const { getByTestId } = renderScreen();
+    const arc = getByTestId('tasbih-bead-arc');
+
+    // First swipe right→left locks -1 as the increment direction and increments to 1
+    simulateGesture(arc, { dx: -48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByTestId('tasbih-count').props.children).toBe(1);
+
+    // Same direction (right→left) increments to 2
+    simulateGesture(arc, { dx: -48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByTestId('tasbih-count').props.children).toBe(2);
+
+    // Opposite direction (left→right) decrements to 1
+    simulateGesture(arc, { dx: 48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByTestId('tasbih-count').props.children).toBe(1);
+  });
+
+  it('shows the target-reached overlay with reset and close actions', async () => {
+    const { getByTestId, getByText, queryByTestId } = renderScreen();
+    const arc = getByTestId('tasbih-bead-arc');
+
+    fireEvent.press(getByTestId('tasbih-target-trigger'));
+    await waitFor(() => expect(getByTestId('tasbih-custom-target-input')).toBeTruthy());
+    fireEvent.changeText(getByTestId('tasbih-custom-target-input'), '1');
+    fireEvent.press(getByTestId('tasbih-custom-target-apply'));
+
+    simulateGesture(arc, { dx: 48, dy: 0, durationMs: 120 });
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+
+    await waitFor(() => {
+      expect(getByTestId('tasbih-complete-overlay')).toBeTruthy();
+      expect(getByText('Target Reached!')).toBeTruthy();
+      expect(getByText('1 / 1 SubhanAllah')).toBeTruthy();
+    });
+
+    // Close dismisses the overlay without resetting
+    fireEvent.press(getByTestId('tasbih-complete-close'));
+    await waitFor(() => {
+      expect(queryByTestId('tasbih-complete-overlay')).toBeNull();
+      expect(getByTestId('tasbih-count').props.children).toBe(1);
     });
   });
 

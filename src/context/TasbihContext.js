@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  decrementTasbihState,
   DEFAULT_TASBIH_STATE,
   DHIKR_PRESETS,
   getTodayDateKey,
@@ -77,6 +78,17 @@ export function TasbihProvider({ children }) {
     };
   }, [commit]);
 
+  const decrement = useCallback(() => {
+    const { nextState, changed } = decrementTasbihState(stateRef.current);
+    if (changed) {
+      commit(nextState);
+    }
+    return {
+      count: nextState.count,
+      changed,
+    };
+  }, [commit]);
+
   const reset = useCallback(() => commit((current) => ({ ...current, count: 0 })), [commit]);
   const setTarget = useCallback((target) => {
     commit((current) => {
@@ -127,6 +139,7 @@ export function TasbihProvider({ children }) {
         ...state,
         isReady,
         increment,
+        decrement,
         reset,
         setTarget,
         setMaterial,

@@ -1,5 +1,7 @@
 import { Platform, Vibration } from 'react-native';
 import {
+  startHoldRumble,
+  stopHoldRumble,
   triggerMagneticRelease,
   triggerMagneticTension,
 } from '../../src/utils/tasbihHaptics';
@@ -13,8 +15,34 @@ describe('tasbihHaptics', () => {
   });
 
   afterEach(() => {
+    stopHoldRumble();
     Platform.OS = originalOS;
     vibrateSpy.mockRestore();
+    jest.useRealTimers();
+  });
+
+  describe('startHoldRumble / stopHoldRumble', () => {
+    it('fires periodic gentle rumble pulses while held and stops cleanly', () => {
+      jest.useFakeTimers();
+
+      startHoldRumble(true);
+      expect(vibrateSpy).toHaveBeenCalledTimes(1);
+      expect(vibrateSpy).toHaveBeenLastCalledWith(7);
+
+      jest.advanceTimersByTime(190);
+      expect(vibrateSpy).toHaveBeenCalledTimes(3);
+
+      stopHoldRumble();
+      jest.advanceTimersByTime(300);
+      expect(vibrateSpy).toHaveBeenCalledTimes(3);
+    });
+
+    it('does nothing when disabled', () => {
+      jest.useFakeTimers();
+      startHoldRumble(false);
+      jest.advanceTimersByTime(200);
+      expect(vibrateSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('triggerMagneticTension', () => {
@@ -38,14 +66,14 @@ describe('tasbihHaptics', () => {
   });
 
   describe('triggerMagneticRelease', () => {
-    it('fires Android two-stage pattern for normal and milestone releases', () => {
+    it('fires Android shortened pattern for normal and milestone releases', () => {
       Platform.OS = 'android';
 
       triggerMagneticRelease(false, true);
       triggerMagneticRelease(true, true);
 
-      expect(vibrateSpy).toHaveBeenNthCalledWith(1, [0, 8, 22, 26]);
-      expect(vibrateSpy).toHaveBeenNthCalledWith(2, [0, 12, 28, 36, 30, 18]);
+      expect(vibrateSpy).toHaveBeenNthCalledWith(1, [0, 10]);
+      expect(vibrateSpy).toHaveBeenNthCalledWith(2, [0, 12, 28, 28]);
     });
 
     it('fires iOS pulse duration for normal and milestone releases', () => {

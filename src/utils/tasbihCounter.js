@@ -160,6 +160,23 @@ export function incrementTasbihState(state, now = new Date()) {
   };
 }
 
+export function decrementTasbihState(state) {
+  const current = normalizeTasbihState(state);
+  if (current.count <= 0) {
+    return {
+      nextState: current,
+      changed: false,
+    };
+  }
+  return {
+    nextState: {
+      ...current,
+      count: Math.max(0, current.count - 1),
+    },
+    changed: true,
+  };
+}
+
 export function advanceTasbihCount(state, now = new Date()) {
   const { nextState, milestoneReached, limitReached } = incrementTasbihState(state, now);
   return {

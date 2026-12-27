@@ -1,5 +1,6 @@
 import {
   advanceTasbihCount,
+  decrementTasbihState,
   DHIKR_PRESETS,
   getDhikrPreset,
   getTasbihProgress,
@@ -109,6 +110,16 @@ describe('tasbihCounter', () => {
       progress: 1,
       complete: true,
     });
+  });
+
+  it('decrements count and clamps cleanly at 0', () => {
+    const dec = decrementTasbihState({ count: 5, target: 33 });
+    expect(dec.changed).toBe(true);
+    expect(dec.nextState.count).toBe(4);
+
+    const clamped = decrementTasbihState({ count: 0, target: 33 });
+    expect(clamped.changed).toBe(false);
+    expect(clamped.nextState.count).toBe(0);
   });
 
   it('exposes 5 dhikr presets with exact Stitch target counts and safe fallback', () => {

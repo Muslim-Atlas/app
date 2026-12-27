@@ -4,11 +4,12 @@ import {
   Image,
   PanResponder,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { createTasbihString } from '../utils/tasbihStringPhysics';
 import {
+  startHoldRumble,
+  stopHoldRumble,
   triggerMagneticRelease,
   triggerMagneticTension,
 } from '../utils/tasbihHaptics';
@@ -257,12 +258,28 @@ function useSkiaSprite(source) {
 
 const PHYSICS_NODE_COUNT = 11;
 
+const DIVIDER_CLEARANCE_SLOTS = 0.18;
+
+function getDividerClearanceOffset(slot, ringMarkers) {
+  let offset = 0;
+  for (let i = 0; i < ringMarkers.length; i += 1) {
+    const marker = ringMarkers[i];
+    if (Math.abs(slot - marker.relSlot) <= 1.6) {
+      offset += slot > marker.relSlot ? DIVIDER_CLEARANCE_SLOTS : -DIVIDER_CLEARANCE_SLOTS;
+    }
+  }
+  return offset;
+}
+
 function TasbihBeadTrack({
   count = 0,
   target = 33,
   material = 'olive',
   orientation = 'horizontal',
   onAdvance,
+  onDecrement,
+  onDirectionLock,
+  incrementDirection = null,
   isDark = false,
   isAtLimit = false,
   hapticsEnabled = true,
@@ -276,7 +293,7 @@ function TasbihBeadTrack({
   const [cascadeProgress, setCascadeProgress] = useState(0);
   const cascadeRafRef = useRef(null);
   const cascadeValueRef = useRef(0);
-  const pendingAdvanceRef = useRef(false);
+  const pendingAdvanceRef = useRef(0);
   const collisionFiredRef = useRef(false);
   const tensionStepRef = useRef(-1);
 
@@ -287,6 +304,12 @@ function TasbihBeadTrack({
 
   const onAdvanceRef = useRef(onAdvance);
   onAdvanceRef.current = onAdvance;
+  const onDecrementRef = useRef(onDecrement);
+  onDecrementRef.current = onDecrement;
+  const onDirectionLockRef = useRef(onDirectionLock);
+  onDirectionLockRef.current = onDirectionLock;
+  const incrementDirectionRef = useRef(incrementDirection);
+  incrementDirectionRef.current = incrementDirection;
   const isVerticalRef = useRef(isVertical);
   isVerticalRef.current = isVertical;
   const isAtLimitRef = useRef(isAtLimit);
@@ -407,12 +430,25 @@ function TasbihBeadTrack({
     if (cascadeRafRef.current) {
       cancelAnimationFrame(cascadeRafRef.current);
       cascadeRafRef.current = null;
-      if (pendingAdvanceRef.current) {
-        pendingAdvanceRef.current = false;
-        onAdvanceRef.current?.();
+      if (pendingAdvanceRef.current !== 0) {
+        const pendingDir = pendingAdvanceRef.current;
+        pendingAdvanceRef.current = 0;
+        if (pendingDir > 0) {
+          onAdvanceRef.current?.();
+        } else {
+          onDecrementRef.current?.();
+        }
       }
     }
     const dir = direction >= 0 ? 1 : -1;
+    let deltaCount = 1;
+    if (incrementDirectionRef.current === null) {
+      incrementDirectionRef.current = dir;
+      onDirectionLockRef.current?.(dir);
+      deltaCount = 1;
+    } else {
+      deltaCount = dir === incrementDirectionRef.current ? 1 : -1;
+    }
     const current = cascadeValueRef.current;
     const startP = startMagnitude !== null
       ? Math.max(0, Math.min(1, startMagnitude))
@@ -420,7 +456,7 @@ function TasbihBeadTrack({
     const remaining = 1 - startP;
     const duration = Math.max(140, Math.round(300 * remaining));
     const startTime = Date.now();
-    pendingAdvanceRef.current = true;
+    pendingAdvanceRef.current = deltaCount;
     collisionFiredRef.current = false;
 
     const tick = () => {
@@ -438,9 +474,14 @@ function TasbihBeadTrack({
         cascadeRafRef.current = requestAnimationFrame(tick);
       } else {
         cascadeRafRef.current = null;
-        if (pendingAdvanceRef.current) {
-          pendingAdvanceRef.current = false;
-          onAdvanceRef.current?.();
+        if (pendingAdvanceRef.current !== 0) {
+          const pendingDir = pendingAdvanceRef.current;
+          pendingAdvanceRef.current = 0;
+          if (pendingDir > 0) {
+            onAdvanceRef.current?.();
+          } else {
+            onDecrementRef.current?.();
+          }
         }
         cascadeValueRef.current = 0;
         setCascadeProgress(0);
@@ -454,9 +495,14 @@ function TasbihBeadTrack({
       cancelAnimationFrame(cascadeRafRef.current);
       cascadeRafRef.current = null;
     }
-    if (pendingAdvanceRef.current) {
-      pendingAdvanceRef.current = false;
-      onAdvanceRef.current?.();
+    if (pendingAdvanceRef.current !== 0) {
+      const pendingDir = pendingAdvanceRef.current;
+      pendingAdvanceRef.current = 0;
+      if (pendingDir > 0) {
+        onAdvanceRef.current?.();
+      } else {
+        onDecrementRef.current?.();
+      }
       cascadeValueRef.current = 0;
       setCascadeProgress(0);
     }
@@ -491,13 +537,19 @@ function TasbihBeadTrack({
   }, []);
 
   useEffect(() => () => {
+    stopHoldRumble();
     if (physicsRafRef.current) cancelAnimationFrame(physicsRafRef.current);
     if (cascadeRafRef.current) cancelAnimationFrame(cascadeRafRef.current);
   }, []);
 
   const triggerAdvance = useCallback((direction = 1) => {
-    if (isAtLimitRef.current) {
-      // Gentle elastic tug when at target limit
+    const dir = direction >= 0 ? 1 : -1;
+    const locked = incrementDirectionRef.current;
+    const isForward = locked === null ? true : dir === locked;
+    const blockedForward = isForward && isAtLimitRef.current;
+    const blockedBackward = !isForward && countRef.current <= 0;
+    if (blockedForward || blockedBackward) {
+      // Gentle elastic tug when at target limit or zero
       const centerIdx = Math.floor(PHYSICS_NODE_COUNT / 2);
       const engine = physicsRef.current;
       if (engine) {
@@ -542,6 +594,7 @@ function TasbihBeadTrack({
         touchModeRef.current = 'center';
         grabbedNodeRef.current = -1;
         tensionStepRef.current = -1;
+        startHoldRumble(hapticsEnabledRef.current);
       } else {
         touchModeRef.current = 'string';
         const engine = physicsRef.current;
@@ -581,6 +634,7 @@ function TasbihBeadTrack({
       }
     },
     onPanResponderRelease: (_, gestureState) => {
+      stopHoldRumble();
       const dist = Math.hypot(gestureState.dx, gestureState.dy);
       if (touchModeRef.current === 'center') {
         const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
@@ -611,6 +665,7 @@ function TasbihBeadTrack({
       tensionStepRef.current = -1;
     },
     onPanResponderTerminate: () => {
+      stopHoldRumble();
       if (touchModeRef.current === 'string') {
         physicsRef.current?.release();
         startPhysicsLoop();
@@ -751,14 +806,17 @@ function TasbihBeadTrack({
 
         {/* 60fps real studio-photographed bead sprites with fast radial shadows */}
         {BEAD_SLOT_INDICES.map((slot) => {
-          const t = 0.5 + (slot + getSlotOffset(slot, cascadeProgress)) * slotStepT;
+          const clearance = getDividerClearanceOffset(slot, ringMarkers);
+          const t = 0.5 + (slot + clearance + getSlotOffset(slot, cascadeProgress)) * slotStepT;
           if (t < -0.18 || t > 1.18) return null;
           const pt = evalPolylineAt(physicsNodes, t);
           const cx = pt.x;
           const cy = pt.y;
           const r = getBeadRadius(t, 40);
           const isFocal = slot === 0;
-          const perBeadAngle = (slot + count) * 0.72;
+          // Absolute ring index keeps each bead's orientation identical across +1/-1 resets
+          const beadIndex = ((count - slot) % ringSize + ringSize) % ringSize;
+          const perBeadAngle = beadIndex * 0.72;
 
           return (
             <Group key={`bead-${slot}`}>
@@ -866,18 +924,11 @@ function TasbihBeadTrack({
     </View>
   );
 
-  const captionText = isAtLimit
-    ? 'Target reached · Tap Reset to start again'
-    : 'Swipe bead to count';
-
   return (
     <View
       testID="tasbih-bead-arc"
       accessibilityLabel={`Tasbih strand in ${orientation} mode. Swipe bead to count.`}
-      style={[
-        styles.container,
-        isVertical ? styles.containerVertical : styles.containerHorizontal,
-      ]}
+      style={styles.container}
       {...panResponder.panHandlers}
     >
       <View
@@ -892,16 +943,6 @@ function TasbihBeadTrack({
       >
         {SkiaModule ? renderSkiaStrand() : renderFallbackStrand()}
       </View>
-
-      <Text
-        testID="tasbih-swipe-hint"
-        style={[
-          styles.swipeHint,
-          { color: isAtLimit ? (isDark ? '#55BF83' : '#0E6B4E') : (isDark ? '#A4ABA5' : '#3E4A41') },
-        ]}
-      >
-        {captionText}
-      </Text>
     </View>
   );
 }
@@ -910,7 +951,7 @@ export default React.memo(TasbihBeadTrack);
 
 const styles = StyleSheet.create({
   container: {
-    width: '100%',
+    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'visible',
