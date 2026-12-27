@@ -4,10 +4,21 @@ import {
   getDhikrPreset,
   getTasbihProgress,
   isTasbihMilestone,
+  normalizeMaterialId,
   normalizeTasbihState,
+  TASBIH_MATERIALS,
 } from '../../src/utils/tasbihCounter';
 
 describe('tasbihCounter', () => {
+  it('exposes the 5 Stitch real-world materials with olive as default', () => {
+    expect(TASBIH_MATERIALS).toEqual(['olive', 'amber', 'obsidian', 'pearl', 'lapis']);
+    expect(normalizeMaterialId('olive-wood')).toBe('olive');
+    expect(normalizeMaterialId('mother-of-pearl')).toBe('pearl');
+    expect(normalizeMaterialId('matte-obsidian')).toBe('obsidian');
+    expect(normalizeMaterialId('emerald-jade')).toBe('olive');
+    expect(normalizeMaterialId('unknown')).toBe('olive');
+  });
+
   it('normalizes invalid saved values to safe defaults', () => {
     expect(
       normalizeTasbihState({
@@ -21,20 +32,21 @@ describe('tasbihCounter', () => {
     ).toEqual({
       count: 0,
       target: 33,
-      material: 'emerald-jade',
+      material: 'olive',
       orientation: 'horizontal',
       dhikrId: 'subhanallah',
       dailyTotal: 0,
       dailyDate: null,
-      pocketMode: false,
+      voiceMode: true,
       soundEnabled: false,
       hapticsEnabled: true,
     });
   });
 
-  it('preserves null target for unlimited (infinite) mode', () => {
-    const normalized = normalizeTasbihState({ target: null });
+  it('preserves explicit voiceMode false and null target for unlimited mode', () => {
+    const normalized = normalizeTasbihState({ target: null, voiceMode: false });
     expect(normalized.target).toBeNull();
+    expect(normalized.voiceMode).toBe(false);
     expect(getTasbihProgress({ count: 40, target: null })).toEqual({
       count: 40,
       target: null,
@@ -50,15 +62,18 @@ describe('tasbihCounter', () => {
   });
 
   it('detects a custom target milestone', () => {
-    expect(isTasbihMilestone(41, 41)).toBe(true);
-    expect(isTasbihMilestone(41, 99)).toBe(false);
+    expect(isTasbihMilestone(34, 34)).toBe(true);
+    expect(isTasbihMilestone(34, 99)).toBe(false);
   });
 
   it('advances count and tracks daily total across same day and new day', () => {
     const day1 = new Date(2026, 3, 10, 12, 0, 0);
     const day2 = new Date(2026, 3, 11, 9, 0, 0);
 
-    const first = advanceTasbihCount({ count: 32, target: 33, dailyTotal: 10, dailyDate: '2026-04-10' }, day1);
+    const first = advanceTasbihCount(
+      { count: 32, target: 33, dailyTotal: 10, dailyDate: '2026-04-10' },
+      day1
+    );
     expect(first).toMatchObject({
       count: 33,
       target: 33,
@@ -85,9 +100,16 @@ describe('tasbihCounter', () => {
     });
   });
 
-  it('exposes 5 dhikr presets and falls back safely', () => {
+  it('exposes 5 dhikr presets with exact Stitch target counts and safe fallback', () => {
     expect(DHIKR_PRESETS).toHaveLength(5);
-    expect(getDhikrPreset('allahu-akbar').transliteration).toBe('Allahu Akbar');
+    expect(getDhikrPreset('subhanallah').defaultTarget).toBe(33);
+    expect(getDhikrPreset('alhamdulillah').defaultTarget).toBe(33);
+    expect(getDhikrPreset('allahu-akbar')).toMatchObject({
+      transliteration: 'Allahu Akbar',
+      defaultTarget: 34,
+    });
+    expect(getDhikrPreset('astaghfirullah').defaultTarget).toBe(100);
+    expect(getDhikrPreset('la-ilaha-illallah').defaultTarget).toBe(99);
     expect(getDhikrPreset('missing').id).toBe('subhanallah');
   });
 });

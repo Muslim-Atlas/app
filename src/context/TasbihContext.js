@@ -91,11 +91,11 @@ export function TasbihProvider({ children }) {
       ...current,
       dhikrId: preset.id,
       count: 0,
-      target: current.target === null ? null : preset.defaultTarget,
+      target: preset.defaultTarget,
     }));
   }, [commit]);
-  const setPocketMode = useCallback((pocketMode) => {
-    commit((current) => ({ ...current, pocketMode: Boolean(pocketMode) }));
+  const setVoiceMode = useCallback((voiceMode) => {
+    commit((current) => ({ ...current, voiceMode: Boolean(voiceMode) }));
   }, [commit]);
   const setSoundEnabled = useCallback((soundEnabled) => {
     commit((current) => ({ ...current, soundEnabled: Boolean(soundEnabled) }));
@@ -115,7 +115,7 @@ export function TasbihProvider({ children }) {
         setMaterial,
         setOrientation,
         setDhikr,
-        setPocketMode,
+        setVoiceMode,
         setSoundEnabled,
         setHapticsEnabled,
       }}

@@ -16,16 +16,17 @@ function TasbihProbe() {
       <Text testID="material">{tasbih.material}</Text>
       <Text testID="orientation">{tasbih.orientation}</Text>
       <Text testID="dhikrId">{tasbih.dhikrId}</Text>
-      <Text testID="pocket">{String(tasbih.pocketMode)}</Text>
+      <Text testID="voice">{String(tasbih.voiceMode)}</Text>
       <Text testID="sound">{String(tasbih.soundEnabled)}</Text>
       <Text testID="haptics">{String(tasbih.hapticsEnabled)}</Text>
       <Button title="increment" onPress={tasbih.increment} />
       <Button title="target" onPress={() => tasbih.setTarget(41)} />
       <Button title="infinite" onPress={() => tasbih.setTarget(null)} />
-      <Button title="material" onPress={() => tasbih.setMaterial('olive-wood')} />
+      <Button title="material" onPress={() => tasbih.setMaterial('amber')} />
       <Button title="vertical" onPress={() => tasbih.setOrientation('vertical')} />
-      <Button title="dhikr" onPress={() => tasbih.setDhikr('la-ilaha-illallah')} />
-      <Button title="pocket" onPress={() => tasbih.setPocketMode(true)} />
+      <Button title="dhikr-akbar" onPress={() => tasbih.setDhikr('allahu-akbar')} />
+      <Button title="dhikr-tahlil" onPress={() => tasbih.setDhikr('la-ilaha-illallah')} />
+      <Button title="voice-off" onPress={() => tasbih.setVoiceMode(false)} />
       <Button title="sound" onPress={() => tasbih.setSoundEnabled(true)} />
       <Button title="haptics" onPress={() => tasbih.setHapticsEnabled(false)} />
       <Button title="reset" onPress={tasbih.reset} />
@@ -39,18 +40,18 @@ describe('TasbihContext', () => {
     jest.clearAllMocks();
   });
 
-  it('restores persisted state and persists counter, daily total, orientation, and dhikr changes', async () => {
+  it('restores persisted state and persists counter, daily total, material, orientation, and voiceMode changes', async () => {
     await AsyncStorage.setItem(
       TASBIH_STORAGE_KEY,
       JSON.stringify({
         count: 32,
         target: 33,
-        material: 'emerald-jade',
+        material: 'olive',
         orientation: 'horizontal',
         dhikrId: 'subhanallah',
         dailyTotal: 32,
         dailyDate: getTodayDateKey(),
-        pocketMode: false,
+        voiceMode: true,
         soundEnabled: false,
         hapticsEnabled: true,
       })
@@ -70,7 +71,7 @@ describe('TasbihContext', () => {
     fireEvent.press(getByText('target'));
     fireEvent.press(getByText('material'));
     fireEvent.press(getByText('vertical'));
-    fireEvent.press(getByText('pocket'));
+    fireEvent.press(getByText('voice-off'));
     fireEvent.press(getByText('sound'));
     fireEvent.press(getByText('haptics'));
 
@@ -78,9 +79,9 @@ describe('TasbihContext', () => {
       expect(getByTestId('count').props.children).toBe('33');
       expect(getByTestId('dailyTotal').props.children).toBe('33');
       expect(getByTestId('target').props.children).toBe('41');
-      expect(getByTestId('material').props.children).toBe('olive-wood');
+      expect(getByTestId('material').props.children).toBe('amber');
       expect(getByTestId('orientation').props.children).toBe('vertical');
-      expect(getByTestId('pocket').props.children).toBe('true');
+      expect(getByTestId('voice').props.children).toBe('false');
       expect(getByTestId('sound').props.children).toBe('true');
       expect(getByTestId('haptics').props.children).toBe('false');
     });
@@ -91,9 +92,9 @@ describe('TasbihContext', () => {
         count: 33,
         dailyTotal: 33,
         target: 41,
-        material: 'olive-wood',
+        material: 'amber',
         orientation: 'vertical',
-        pocketMode: true,
+        voiceMode: false,
         soundEnabled: true,
         hapticsEnabled: false,
       });
@@ -117,11 +118,11 @@ describe('TasbihContext', () => {
       expect(getByTestId('count').props.children).toBe('0');
       expect(getByTestId('dailyTotal').props.children).toBe('1');
       expect(getByTestId('target').props.children).toBe('41');
-      expect(getByTestId('material').props.children).toBe('olive-wood');
+      expect(getByTestId('material').props.children).toBe('amber');
     });
   });
 
-  it('switches dhikr preset and supports unlimited target', async () => {
+  it('switches dhikr presets with exact targets and supports unlimited target', async () => {
     const { getByTestId, getByText } = render(
       <TasbihProvider>
         <TasbihProbe />
@@ -129,8 +130,14 @@ describe('TasbihContext', () => {
     );
 
     await waitFor(() => expect(getByTestId('ready').props.children).toBe('true'));
-    fireEvent.press(getByText('dhikr'));
+    fireEvent.press(getByText('dhikr-akbar'));
 
+    await waitFor(() => {
+      expect(getByTestId('dhikrId').props.children).toBe('allahu-akbar');
+      expect(getByTestId('target').props.children).toBe('34');
+    });
+
+    fireEvent.press(getByText('dhikr-tahlil'));
     await waitFor(() => {
       expect(getByTestId('dhikrId').props.children).toBe('la-ilaha-illallah');
       expect(getByTestId('target').props.children).toBe('99');

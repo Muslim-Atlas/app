@@ -1,13 +1,21 @@
 export const TASBIH_MATERIALS = Object.freeze([
-  'emerald-jade',
-  'olive-wood',
-  'mother-of-pearl',
-  'matte-obsidian',
+  'olive',
+  'amber',
+  'obsidian',
+  'pearl',
+  'lapis',
 ]);
+
+const LEGACY_MATERIAL_MAP = Object.freeze({
+  'olive-wood': 'olive',
+  'mother-of-pearl': 'pearl',
+  'matte-obsidian': 'obsidian',
+  'emerald-jade': 'olive',
+});
 
 export const TASBIH_ORIENTATIONS = Object.freeze(['horizontal', 'vertical']);
 
-export const TASBIH_TARGET_OPTIONS = Object.freeze([33, 99, null]);
+export const TASBIH_TARGET_OPTIONS = Object.freeze([33, 34, 99, 100, null]);
 
 export const DHIKR_PRESETS = Object.freeze([
   {
@@ -29,14 +37,14 @@ export const DHIKR_PRESETS = Object.freeze([
     transliteration: 'Allahu Akbar',
     arabic: 'اللَّهُ أَكْبَرُ',
     meaning: 'Allah is the Greatest',
-    defaultTarget: 33,
+    defaultTarget: 34,
   },
   {
     id: 'astaghfirullah',
     transliteration: 'Astaghfirullah',
     arabic: 'أَسْتَغْفِرُ اللَّهَ',
     meaning: 'I seek forgiveness from Allah',
-    defaultTarget: 33,
+    defaultTarget: 100,
   },
   {
     id: 'la-ilaha-illallah',
@@ -60,12 +68,12 @@ export function getTodayDateKey(date = new Date()) {
 export const DEFAULT_TASBIH_STATE = Object.freeze({
   count: 0,
   target: DEFAULT_TASBIH_TARGET,
-  material: 'emerald-jade',
+  material: 'olive',
   orientation: 'horizontal',
   dhikrId: DEFAULT_DHIKR_ID,
   dailyTotal: 0,
   dailyDate: null,
-  pocketMode: false,
+  voiceMode: true,
   soundEnabled: false,
   hapticsEnabled: true,
 });
@@ -85,6 +93,14 @@ const toValidTarget = (value, fallback) => {
   return Number.isFinite(number) && integer > 0 ? integer : fallback;
 };
 
+export function normalizeMaterialId(material) {
+  if (TASBIH_MATERIALS.includes(material)) return material;
+  if (typeof material === 'string' && LEGACY_MATERIAL_MAP[material]) {
+    return LEGACY_MATERIAL_MAP[material];
+  }
+  return DEFAULT_TASBIH_STATE.material;
+}
+
 export function getDhikrPreset(dhikrId) {
   return DHIKR_PRESETS.find((preset) => preset.id === dhikrId) || DHIKR_PRESETS[0];
 }
@@ -94,9 +110,7 @@ export function normalizeTasbihState(value) {
   return {
     count: toNonNegativeInteger(candidate.count, DEFAULT_TASBIH_STATE.count),
     target: toValidTarget(candidate.target, DEFAULT_TASBIH_STATE.target),
-    material: TASBIH_MATERIALS.includes(candidate.material)
-      ? candidate.material
-      : DEFAULT_TASBIH_STATE.material,
+    material: normalizeMaterialId(candidate.material),
     orientation: TASBIH_ORIENTATIONS.includes(candidate.orientation)
       ? candidate.orientation
       : DEFAULT_TASBIH_STATE.orientation,
@@ -105,7 +119,7 @@ export function normalizeTasbihState(value) {
       : DEFAULT_TASBIH_STATE.dhikrId,
     dailyTotal: toNonNegativeInteger(candidate.dailyTotal, DEFAULT_TASBIH_STATE.dailyTotal),
     dailyDate: typeof candidate.dailyDate === 'string' ? candidate.dailyDate : null,
-    pocketMode: candidate.pocketMode === true,
+    voiceMode: candidate.voiceMode !== false,
     soundEnabled: candidate.soundEnabled === true,
     hapticsEnabled: candidate.hapticsEnabled !== false,
   };
