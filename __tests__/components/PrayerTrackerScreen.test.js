@@ -2,14 +2,16 @@ import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import PrayerTrackerScreen from '../../src/screens/PrayerTrackerScreen';
 import { lightTheme } from '../../src/context/ThemeContext';
-import { PRAYER_STATUSES } from '../../src/utils/prayerTracker';
+import { PRAYER_STATUSES, TIMING_ZONES } from '../../src/utils/prayerTracker';
 
 const mockToggleFardPrayer = jest.fn();
 const mockSetPrayerStatus = jest.fn();
+const mockMoveSelectedDate = jest.fn();
 
 let mockDayLog = {
   date: '2026-12-21',
   fard: { Fajr: null, Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
+  fardTiming: { Fajr: null, Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
   sunnah: {
     FajrBefore: null,
     DhuhrBefore: null,
@@ -24,8 +26,13 @@ let mockDayLog = {
 
 let mockSummary = {
   fardLoggedCount: 0,
+  fardOnTimeCount: 0,
+  fardJamaahCount: 0,
+  fardLateCount: 0,
+  fardMissedCount: 0,
   fardRemainingCount: 5,
   fardComplete: false,
+  allOnTime: false,
   sunnahLoggedCount: 0,
   sunnahTotalCount: 7,
   witrLogged: false,
@@ -44,6 +51,7 @@ jest.mock('../../src/context/ThemeContext', () => {
 jest.mock('../../src/context/PrayerTrackerContext', () => ({
   usePrayerTracker: () => ({
     selectedDate: '2026-12-21',
+    moveSelectedDate: mockMoveSelectedDate,
     getDayLog: () => mockDayLog,
     getDailySummary: () => mockSummary,
     getStreak: () => mockStreak,
@@ -94,6 +102,7 @@ describe('PrayerTrackerScreen', () => {
     mockDayLog = {
       date: '2026-12-21',
       fard: { Fajr: 'on_time', Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
+      fardTiming: { Fajr: 'early', Dhuhr: null, Asr: null, Maghrib: null, Isha: null },
       sunnah: {
         FajrBefore: null,
         DhuhrBefore: null,
@@ -107,41 +116,67 @@ describe('PrayerTrackerScreen', () => {
     };
     mockSummary = {
       fardLoggedCount: 1,
+      fardOnTimeCount: 1,
+      fardJamaahCount: 0,
+      fardLateCount: 0,
+      fardMissedCount: 0,
       fardRemainingCount: 4,
       fardComplete: false,
+      allOnTime: false,
       sunnahLoggedCount: 0,
       sunnahTotalCount: 7,
       witrLogged: false,
     };
   });
 
-  it('renders header, streak pill, summary card, and all 5 fard prayers', () => {
+  it('renders header, date bar, countdown pill, scatter score card, and all 5 fard prayers', () => {
     const now = new Date(2026, 11, 21, 10, 0, 0);
     const { getByText, getByTestId } = render(<PrayerTrackerScreen now={now} />);
 
     expect(getByText('Prayer Tracker')).toBeTruthy();
     expect(getByText('Streak: 3 days')).toBeTruthy();
-    expect(getByTestId('summary-count').props.children).toBe('Today · 1 / 5 Fard logged');
+    expect(getByTestId('date-bar')).toBeTruthy();
+    expect(getByTestId('tracker-countdown-pill')).toBeTruthy();
+    expect(getByTestId('prayer-score-card')).toBeTruthy();
+    expect(getByTestId('prayer-score-value').props.children).toBe(20);
+    expect(getByTestId('summary-count').props.children).toBe('1 / 5 On Time');
+    expect(getByTestId('scatter-dot-Fajr-early')).toBeTruthy();
     ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].forEach((prayer) => {
       expect(getByTestId(`fard-row-${prayer}`)).toBeTruthy();
     });
     expect(lightTheme.brandEmerald).toBe('#0E8953');
   });
 
-  it('toggles a fard prayer on tap and opens status picker from chip', () => {
+  it('toggles a fard prayer on tap and logs On Time with timing window + Jamaat or Late/Missed from modal', () => {
     const now = new Date(2026, 11, 21, 10, 0, 0);
     const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
 
     fireEvent.press(getByTestId('fard-row-Dhuhr'));
     expect(mockToggleFardPrayer).toHaveBeenCalledWith('2026-12-21', 'Dhuhr');
 
+    // Open modal for Dhuhr, select Mid timing + Jamaat toggle, save
     fireEvent.press(getByTestId('status-chip-Dhuhr'));
-    fireEvent.press(getByTestId(`picker-option-${PRAYER_STATUSES.IN_JAMAAH}`));
+    fireEvent.press(getByTestId(`timing-option-${TIMING_ZONES.MID}`));
+    fireEvent(getByTestId('jamaah-toggle'), 'valueChange', true);
+    fireEvent.press(getByTestId('picker-save-on-time'));
+
     expect(mockSetPrayerStatus).toHaveBeenCalledWith(
       '2026-12-21',
       'fard',
       'Dhuhr',
-      PRAYER_STATUSES.IN_JAMAAH
+      PRAYER_STATUSES.IN_JAMAAH,
+      TIMING_ZONES.MID
+    );
+
+    // Open modal for Asr and mark Missed
+    fireEvent.press(getByTestId('status-chip-Asr'));
+    fireEvent.press(getByTestId(`picker-option-${PRAYER_STATUSES.MISSED}`));
+    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
+      '2026-12-21',
+      'fard',
+      'Asr',
+      PRAYER_STATUSES.MISSED,
+      null
     );
   });
 

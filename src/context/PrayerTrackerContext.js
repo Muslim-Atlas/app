@@ -53,9 +53,9 @@ export const PrayerTrackerProvider = ({ children }) => {
     }
   }, []);
 
-  const setPrayerStatus = useCallback(async (date, group, prayer, status) => {
+  const setPrayerStatus = useCallback(async (date, group, prayer, status, timingZone) => {
     const dayLog = logsRef.current[date] || createDayLog(date);
-    const nextDay = updatePrayerStatus(dayLog, group, prayer, status);
+    const nextDay = updatePrayerStatus(dayLog, group, prayer, status, timingZone);
     await persistLogs({ ...logsRef.current, [date]: nextDay });
     return nextDay;
   }, [persistLogs]);
