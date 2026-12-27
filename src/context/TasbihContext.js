@@ -1,10 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  advanceTasbihCount,
   DEFAULT_TASBIH_STATE,
   DHIKR_PRESETS,
   getTodayDateKey,
+  incrementTasbihState,
   normalizeTasbihState,
   TASBIH_MATERIALS,
   TASBIH_ORIENTATIONS,
@@ -65,17 +65,34 @@ export function TasbihProvider({ children }) {
   }, []);
 
   const increment = useCallback(() => {
-    const next = advanceTasbihCount(stateRef.current);
-    commit(next);
+    const { nextState, milestoneReached, limitReached } = incrementTasbihState(stateRef.current);
+    if (!limitReached) {
+      commit(nextState);
+    }
     return {
-      count: next.count,
-      dailyTotal: next.dailyTotal,
-      milestoneReached: next.milestoneReached,
+      count: nextState.count,
+      dailyTotal: nextState.dailyTotal,
+      milestoneReached,
+      limitReached,
     };
   }, [commit]);
 
   const reset = useCallback(() => commit((current) => ({ ...current, count: 0 })), [commit]);
-  const setTarget = useCallback((target) => commit((current) => ({ ...current, target })), [commit]);
+  const setTarget = useCallback((target) => {
+    commit((current) => {
+      if (target === null) {
+        return { ...current, target: null };
+      }
+      const parsed = Math.floor(Number(target));
+      if (!Number.isFinite(parsed) || parsed < 1) return current;
+      const clampedTarget = Math.min(9999, parsed);
+      return {
+        ...current,
+        target: clampedTarget,
+        count: Math.min(current.count, clampedTarget),
+      };
+    });
+  }, [commit]);
   const setMaterial = useCallback((material) => {
     if (TASBIH_MATERIALS.includes(material)) commit((current) => ({ ...current, material }));
   }, [commit]);

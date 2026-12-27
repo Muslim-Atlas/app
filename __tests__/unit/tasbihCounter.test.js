@@ -3,6 +3,7 @@ import {
   DHIKR_PRESETS,
   getDhikrPreset,
   getTasbihProgress,
+  incrementTasbihState,
   isTasbihMilestone,
   normalizeMaterialId,
   normalizeTasbihState,
@@ -66,7 +67,7 @@ describe('tasbihCounter', () => {
     expect(isTasbihMilestone(34, 99)).toBe(false);
   });
 
-  it('advances count and tracks daily total across same day and new day', () => {
+  it('advances count, enforces hard stop at target limit, and tracks daily total across days', () => {
     const day1 = new Date(2026, 3, 10, 12, 0, 0);
     const day2 = new Date(2026, 3, 11, 9, 0, 0);
 
@@ -80,13 +81,23 @@ describe('tasbihCounter', () => {
       dailyTotal: 11,
       dailyDate: '2026-04-10',
       milestoneReached: true,
+      limitReached: false,
     });
 
-    const nextDay = advanceTasbihCount(first, day2);
+    // Hard stop at target limit
+    const blocked = incrementTasbihState(first, day2);
+    expect(blocked.limitReached).toBe(true);
+    expect(blocked.milestoneReached).toBe(false);
+    expect(blocked.nextState.count).toBe(33);
+    expect(blocked.nextState.dailyTotal).toBe(11);
+
+    // Unlimited mode continues incrementing across new day
+    const nextDay = advanceTasbihCount({ ...first, target: null }, day2);
     expect(nextDay).toMatchObject({
       count: 34,
       dailyTotal: 1,
       dailyDate: '2026-04-11',
+      limitReached: false,
     });
   });
 

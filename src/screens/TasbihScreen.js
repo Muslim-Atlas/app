@@ -1,20 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Image,
   Modal,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   Vibration,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useTasbih } from '../context/TasbihContext';
-import TasbihBeadTrack, { MATERIAL_PALETTES } from '../components/TasbihBeadTrack';
+import TasbihBeadTrack, {
+  MATERIAL_PALETTES,
+  MATERIAL_TEXTURES,
+} from '../components/TasbihBeadTrack';
 import {
   DHIKR_PRESETS,
   getDhikrPreset,
@@ -80,18 +84,22 @@ export default function TasbihScreen() {
     setMaterial,
     setOrientation,
     setDhikr,
+    setTarget,
   } = useTasbih();
 
   const [dhikrModalVisible, setDhikrModalVisible] = useState(false);
+  const [customTargetInput, setCustomTargetInput] = useState('');
 
   const isDark = theme.mode === 'dark';
   const colors = useMemo(() => getStitchColors(isDark), [isDark]);
   const activeDhikr = useMemo(() => getDhikrPreset(dhikrId), [dhikrId]);
   const isVertical = orientation === 'vertical';
+  const isAtLimit = target !== null && count >= target;
   const targetLabel = target === null ? '∞' : String(target);
 
   const handleAdvance = () => {
     const result = increment();
+    if (result?.limitReached) return;
     if (hapticsEnabled) {
       Vibration.vibrate?.(result?.milestoneReached ? 60 : 12);
     }
@@ -103,6 +111,16 @@ export default function TasbihScreen() {
 
   const handleSelectDhikr = (presetId) => {
     setDhikr(presetId);
+    setDhikrModalVisible(false);
+  };
+
+  const handleApplyCustomTarget = () => {
+    const parsed = parseInt(customTargetInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 9999) {
+      return;
+    }
+    setTarget(parsed);
+    setCustomTargetInput('');
     setDhikrModalVisible(false);
   };
 
@@ -133,8 +151,7 @@ export default function TasbihScreen() {
         {/* Top Editorial Header & Orientation / Voice Controls */}
         <View style={styles.header}>
           <View style={styles.headerTitleCol}>
-            <Text style={[styles.title, { color: colors.ink }]}>3D Tasbih</Text>
-            <Text style={[styles.subtitle, { color: colors.muted }]}>Tactile Dhikr</Text>
+            <Text style={[styles.title, { color: colors.ink }]}>Tasbih</Text>
           </View>
 
           <View style={styles.headerControls}>
@@ -203,13 +220,20 @@ export default function TasbihScreen() {
             <Text testID="tasbih-count" style={[styles.countValue, { color: colors.ink }]}>
               {count}
             </Text>
-            <Text testID="tasbih-target-readout" style={[styles.countTarget, { color: colors.muted }]}>
-              / {targetLabel}
-            </Text>
+            <TouchableOpacity
+              testID="tasbih-target-trigger"
+              accessibilityRole="button"
+              accessibilityLabel={`Target ${targetLabel}. Tap to change target count.`}
+              onPress={() => setDhikrModalVisible(true)}
+            >
+              <Text testID="tasbih-target-readout" style={[styles.countTarget, { color: colors.muted }]}>
+                / {targetLabel}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Hero Centerpiece: Curved 3D Tasbih Strand */}
+        {/* Hero Centerpiece: Edge-to-Edge Curved Tasbih Strand */}
         <View
           testID={isVertical ? 'tasbih-vertical-stage' : 'tasbih-horizontal-stage'}
           style={styles.heroStage}
@@ -220,14 +244,15 @@ export default function TasbihScreen() {
             orientation={orientation}
             onAdvance={handleAdvance}
             isDark={isDark}
+            isAtLimit={isAtLimit}
           />
         </View>
 
-        {/* Bottom 5-Column Real-World Material Picker */}
+        {/* Bottom 5-Column Bead Style Picker */}
         <View style={styles.materialSection}>
           <View style={styles.materialHeader}>
             <Text style={[styles.materialHeaderTitle, { color: colors.muted }]}>
-              Real-World Material
+              Bead Style
             </Text>
             <TouchableOpacity
               testID="tasbih-reset-button"
@@ -259,17 +284,19 @@ export default function TasbihScreen() {
                     },
                   ]}
                 >
-                  <LinearGradient
-                    colors={itemPalette.swatchColors}
-                    start={{ x: 0.25, y: 0.2 }}
-                    end={{ x: 0.85, y: 0.9 }}
+                  <View
                     style={[
                       styles.materialSwatch,
                       { borderColor: colors.swatchBorder },
                     ]}
                   >
+                    <Image
+                      source={MATERIAL_TEXTURES[item]}
+                      style={StyleSheet.absoluteFill}
+                      resizeMode="cover"
+                    />
                     <View style={styles.swatchGlint} />
-                  </LinearGradient>
+                  </View>
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
@@ -383,6 +410,51 @@ export default function TasbihScreen() {
                 );
               })}
             </View>
+
+            <View
+              style={[
+                styles.customTargetCard,
+                {
+                  backgroundColor: colors.rowBg,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.customTargetLabel, { color: colors.ink }]}>
+                Custom Target
+              </Text>
+              <View style={styles.customTargetControls}>
+                <TextInput
+                  testID="tasbih-custom-target-input"
+                  value={customTargetInput}
+                  onChangeText={setCustomTargetInput}
+                  placeholder={target === null ? 'e.g. 99' : String(target)}
+                  placeholderTextColor={colors.muted}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  style={[
+                    styles.customTargetInput,
+                    {
+                      color: colors.ink,
+                      borderColor: colors.border,
+                      backgroundColor: colors.sheetBg,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  testID="tasbih-custom-target-apply"
+                  accessibilityRole="button"
+                  accessibilityLabel="Apply custom target count"
+                  onPress={handleApplyCustomTarget}
+                  style={[
+                    styles.customTargetApplyBtn,
+                    { backgroundColor: colors.primary },
+                  ]}
+                >
+                  <Text style={styles.customTargetApplyText}>Apply</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
         </View>
       </Modal>
@@ -397,15 +469,15 @@ const styles = StyleSheet.create({
   screenContainer: {
     flex: 1,
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 112,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    paddingHorizontal: 20,
   },
   headerTitleCol: {
     gap: 3,
@@ -446,6 +518,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginTop: 6,
+    paddingHorizontal: 20,
   },
   dhikrTrigger: {
     paddingHorizontal: 12,
@@ -502,6 +575,7 @@ const styles = StyleSheet.create({
   },
   materialSection: {
     gap: 8,
+    paddingHorizontal: 20,
   },
   materialHeader: {
     flexDirection: 'row',
@@ -634,5 +708,45 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 26,
     textAlign: 'right',
+  },
+  customTargetCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 8,
+    marginTop: 4,
+  },
+  customTargetLabel: {
+    fontFamily: 'Syne-Bold',
+    fontSize: 12.5,
+    lineHeight: 16,
+  },
+  customTargetControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  customTargetInput: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontFamily: 'Unbounded-Bold',
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+  },
+  customTargetApplyBtn: {
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customTargetApplyText: {
+    fontFamily: 'Syne-Bold',
+    fontSize: 13,
+    color: '#FFFFFF',
   },
 });

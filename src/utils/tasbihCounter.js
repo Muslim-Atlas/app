@@ -135,17 +135,37 @@ export function isTasbihMilestone(count, target = DEFAULT_TASBIH_TARGET) {
   return STANDARD_MILESTONES.has(safeCount) || safeCount === safeTarget;
 }
 
-export function advanceTasbihCount(state, now = new Date()) {
+export function incrementTasbihState(state, now = new Date()) {
   const current = normalizeTasbihState(state);
+  if (current.target !== null && current.count >= current.target) {
+    return {
+      nextState: current,
+      milestoneReached: false,
+      limitReached: true,
+    };
+  }
   const count = current.count + 1;
   const today = getTodayDateKey(now);
   const dailyTotal = current.dailyDate === today ? current.dailyTotal + 1 : 1;
-  return {
+  const nextState = {
     ...current,
     count,
     dailyTotal,
     dailyDate: today,
+  };
+  return {
+    nextState,
     milestoneReached: isTasbihMilestone(count, current.target),
+    limitReached: false,
+  };
+}
+
+export function advanceTasbihCount(state, now = new Date()) {
+  const { nextState, milestoneReached, limitReached } = incrementTasbihState(state, now);
+  return {
+    ...nextState,
+    milestoneReached,
+    limitReached,
   };
 }
 

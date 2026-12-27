@@ -68,6 +68,8 @@ describe('TasbihContext', () => {
     expect(getByTestId('dailyTotal').props.children).toBe('32');
 
     fireEvent.press(getByText('increment'));
+    // Second press hits hard stop at 33 so count stays 33
+    fireEvent.press(getByText('increment'));
     fireEvent.press(getByText('target'));
     fireEvent.press(getByText('material'));
     fireEvent.press(getByText('vertical'));

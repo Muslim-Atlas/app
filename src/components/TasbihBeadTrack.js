@@ -1,23 +1,37 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
+  Dimensions,
+  Image,
   PanResponder,
-  Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { createTasbihString } from '../utils/tasbihStringPhysics';
 
-const VIEWBOX_W = 350;
-const VIEWBOX_H = 220;
-const SWIPE_THRESHOLD = 20;
-const CORD_PATH = 'M 10 156 Q 175 62 340 156';
-const TASSEL_PATH = 'M 268 122 L 262 158 M 268 122 L 266 160 M 268 122 L 270 160 M 268 122 L 274 158';
+const SCREEN_WIDTH = Dimensions.get('window').width || 390;
+const STAGE_HEIGHT_HORIZONTAL = 248;
+const STAGE_HEIGHT_VERTICAL = 312;
+const SWIPE_THRESHOLD = 18;
+const TAP_SLOP = 10;
+
+// Slot spacing along the quadratic Bezier parameter t in [0, 1]
+// Extra slots beyond 0 and 1 ensure beads continuously enter/exit off-screen.
+const BEAD_SLOT_INDICES = Object.freeze([-4, -3, -2, -1, 0, 1, 2, 3, 4]);
+const SLOT_STEP_T = 0.145;
 const BRASS_COLORS = ['#FDE68A', '#D97706', '#92400E', '#F59E0B'];
 const BRASS_POSITIONS = [0, 0.45, 0.85, 1];
 const CORD_COLORS = ['#8C7A63', '#B5A186', '#6E5F4C'];
 const CORD_POSITIONS = [0, 0.5, 1];
+
+export const MATERIAL_TEXTURES = Object.freeze({
+  olive: require('../../assets/tasbih-textures/olive.jpg'),
+  amber: require('../../assets/tasbih-textures/amber.jpg'),
+  obsidian: require('../../assets/tasbih-textures/obsidian.jpg'),
+  pearl: require('../../assets/tasbih-textures/pearl.jpg'),
+  lapis: require('../../assets/tasbih-textures/lapis.jpg'),
+});
 
 export const MATERIAL_PALETTES = Object.freeze({
   olive: {
@@ -25,8 +39,6 @@ export const MATERIAL_PALETTES = Object.freeze({
     colors: ['#E6C99E', '#B0814B', '#76512B', '#3E2712'],
     positions: [0, 0.28, 0.68, 1],
     swatchColors: ['#E6C99E', '#B0814B', '#76512B'],
-    gradCxRatio: 0.35,
-    gradCyRatio: 0.28,
     textColor: '#FAF9F6',
   },
   amber: {
@@ -34,8 +46,6 @@ export const MATERIAL_PALETTES = Object.freeze({
     colors: ['#FFF2C2', '#F59E0B', '#B45309', '#78350F', '#451A03'],
     positions: [0, 0.24, 0.62, 0.88, 1],
     swatchColors: ['#FFF2C2', '#F59E0B', '#B45309'],
-    gradCxRatio: 0.36,
-    gradCyRatio: 0.28,
     textColor: '#FAF9F6',
   },
   obsidian: {
@@ -43,8 +53,6 @@ export const MATERIAL_PALETTES = Object.freeze({
     colors: ['#5B6168', '#2B2F34', '#17191C', '#0B0C0E'],
     positions: [0, 0.32, 0.72, 1],
     swatchColors: ['#5B6168', '#2B2F34', '#17191C'],
-    gradCxRatio: 0.36,
-    gradCyRatio: 0.28,
     textColor: '#FAF9F6',
   },
   pearl: {
@@ -52,8 +60,6 @@ export const MATERIAL_PALETTES = Object.freeze({
     colors: ['#FFFFFF', '#F2EFE9', '#D3DCD6', '#8B948D'],
     positions: [0, 0.35, 0.68, 1],
     swatchColors: ['#FFFFFF', '#F2EFE9', '#D3DCD6'],
-    gradCxRatio: 0.34,
-    gradCyRatio: 0.26,
     textColor: '#3E4A41',
   },
   lapis: {
@@ -61,24 +67,9 @@ export const MATERIAL_PALETTES = Object.freeze({
     colors: ['#93B4E8', '#2B529A', '#173266', '#0B1936'],
     positions: [0, 0.28, 0.68, 1],
     swatchColors: ['#93B4E8', '#2B529A', '#173266'],
-    gradCxRatio: 0.36,
-    gradCyRatio: 0.28,
     textColor: '#FAF9F6',
   },
 });
-
-const BEAD_SPECS = Object.freeze([
-  { id: 'outer-left', cx: 42, cy: 138, r: 17, specX: 36, specY: 131, specRx: 5, specRy: 2.5, specAlpha: 0.28 },
-  { id: 'mid-left', cx: 116, cy: 110, r: 22, specX: 109, specY: 101, specRx: 6.5, specRy: 3.2, specAlpha: 0.32 },
-  { id: 'center', cx: 175, cy: 98, r: 31, specX: 165, specY: 86, specRx: 9, specRy: 4.5, specAlpha: 0.35, focal: true },
-  { id: 'mid-right', cx: 234, cy: 110, r: 22, specX: 227, specY: 101, specRx: 6.5, specRy: 3.2, specAlpha: 0.32 },
-  { id: 'outer-right', cx: 306, cy: 138, r: 17, specX: 300, specY: 131, specRx: 5, specRy: 2.5, specAlpha: 0.28 },
-]);
-
-const DIVIDER_SPECS = Object.freeze([
-  { id: 'brass-left', cx: 78, cy: 122, rx: 6, ry: 12, deg: -20 },
-  { id: 'brass-right', cx: 268, cy: 122, rx: 6.5, ry: 13, deg: 20 },
-]);
 
 function loadSkia() {
   if (typeof process !== 'undefined' && process.env && process.env.JEST_WORKER_ID) {
@@ -96,8 +87,10 @@ function loadSkia() {
       skia.RoundedRect &&
       skia.RadialGradient &&
       skia.LinearGradient &&
+      skia.ImageShader &&
       skia.Shadow &&
       skia.DashPathEffect &&
+      skia.useImage &&
       skia.vec
     ) {
       return skia;
@@ -110,9 +103,75 @@ function loadSkia() {
 
 const SkiaModule = loadSkia();
 
-function toRad(deg) {
-  return (deg * Math.PI) / 180;
+function evalQuadBezier(p0, p1, p2, t) {
+  const mt = 1 - t;
+  const x = mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x;
+  const y = mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y;
+  const dx = 2 * mt * (p1.x - p0.x) + 2 * t * (p2.x - p1.x);
+  const dy = 2 * mt * (p1.y - p0.y) + 2 * t * (p2.y - p1.y);
+  const angle = Math.atan2(dy, dx);
+  return { x, y, angle };
 }
+
+function getBeadRadius(t, focalR = 32) {
+  const distFromCenter = Math.abs(t - 0.5);
+  const factor = Math.max(0.46, 1 - distFromCenter * 1.15);
+  return focalR * factor;
+}
+
+function getCurveEndpoints(width, height, isVertical) {
+  if (isVertical) {
+    const midX = width / 2;
+    const bulgeX = midX + Math.min(72, width * 0.22);
+    return {
+      p0: { x: midX - 26, y: -36 },
+      p1: { x: bulgeX, y: height / 2 },
+      p2: { x: midX - 26, y: height + 36 },
+    };
+  }
+  const endY = height * 0.72;
+  const ctrlY = height * 0.14;
+  return {
+    p0: { x: -48, y: endY },
+    p1: { x: width / 2, y: ctrlY },
+    p2: { x: width + 48, y: endY },
+  };
+}
+
+function buildCordSvgPath(nodes) {
+  if (!nodes || nodes.length < 2) return '';
+  let d = `M ${nodes[0].x.toFixed(1)} ${nodes[0].y.toFixed(1)}`;
+  for (let i = 1; i < nodes.length - 1; i += 1) {
+    const midX = ((nodes[i].x + nodes[i + 1].x) / 2).toFixed(1);
+    const midY = ((nodes[i].y + nodes[i + 1].y) / 2).toFixed(1);
+    d += ` Q ${nodes[i].x.toFixed(1)} ${nodes[i].y.toFixed(1)} ${midX} ${midY}`;
+  }
+  const last = nodes[nodes.length - 1];
+  d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+  return d;
+}
+
+function getNodeDisplacement(nodes, t) {
+  const count = nodes.length;
+  if (count === 0) return { dx: 0, dy: 0 };
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (count - 1);
+  const idx = Math.min(count - 2, Math.floor(scaled));
+  const frac = scaled - idx;
+  const a = nodes[idx];
+  const b = nodes[idx + 1];
+  const dx = (a.x - a.restX) * (1 - frac) + (b.x - b.restX) * frac;
+  const dy = (a.y - a.restY) * (1 - frac) + (b.y - b.restY) * frac;
+  return { dx, dy };
+}
+
+function useSkiaTexture(material) {
+  if (!SkiaModule) return null;
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return SkiaModule.useImage(MATERIAL_TEXTURES[material] || MATERIAL_TEXTURES.olive);
+}
+
+const PHYSICS_NODE_COUNT = 11;
 
 export default function TasbihBeadTrack({
   count = 0,
@@ -120,123 +179,257 @@ export default function TasbihBeadTrack({
   orientation = 'horizontal',
   onAdvance,
   isDark = false,
+  isAtLimit = false,
 }) {
   const palette = MATERIAL_PALETTES[material] || MATERIAL_PALETTES.olive;
   const isVertical = orientation === 'vertical';
-  const [stageSize, setStageSize] = useState({ width: VIEWBOX_W, height: 220 });
+  const defaultHeight = isVertical ? STAGE_HEIGHT_VERTICAL : STAGE_HEIGHT_HORIZONTAL;
+  const [stageSize, setStageSize] = useState({ width: SCREEN_WIDTH, height: defaultHeight });
 
-  const shiftAnim = useRef(new Animated.Value(0)).current;
-  const snapScaleAnim = useRef(new Animated.Value(1)).current;
+  // Continuous bead sliding phase (animates 0 -> 1 or -1 -> 0 along curve on advance)
+  const [slidePhase, setSlidePhase] = useState(0);
+  const slideRafRef = useRef(null);
+  const slideValueRef = useRef(0);
+
+  // Coupled string physics engine
+  const [, setPhysicsTick] = useState(0);
+  const physicsRafRef = useRef(null);
+  const lastFrameTimeRef = useRef(0);
+
   const onAdvanceRef = useRef(onAdvance);
   onAdvanceRef.current = onAdvance;
   const isVerticalRef = useRef(isVertical);
   isVerticalRef.current = isVertical;
-
-  const triggerBeadPhysics = useCallback((direction = 1, velocity = 0) => {
-    const stepDistance = 26 * (direction >= 0 ? 1 : -1);
-    shiftAnim.setValue(stepDistance);
-    snapScaleAnim.setValue(0.95);
-    Animated.parallel([
-      Animated.spring(shiftAnim, {
-        toValue: 0,
-        velocity: Math.max(-4, Math.min(4, velocity)),
-        damping: 14,
-        stiffness: 190,
-        mass: 0.75,
-        useNativeDriver: true,
-      }),
-      Animated.spring(snapScaleAnim, {
-        toValue: 1,
-        damping: 12,
-        stiffness: 240,
-        mass: 0.6,
-        useNativeDriver: true,
-      }),
-    ]).start();
-    onAdvanceRef.current?.();
-  }, [shiftAnim, snapScaleAnim]);
-
-  const panResponder = useMemo(() => {
-    const shouldCaptureSwipe = (_, gestureState) => {
-      const primaryDelta = isVerticalRef.current
-        ? Math.abs(gestureState.dy)
-        : Math.abs(gestureState.dx);
-      const secondaryDelta = isVerticalRef.current
-        ? Math.abs(gestureState.dx)
-        : Math.abs(gestureState.dy);
-      return primaryDelta > 8 && primaryDelta >= secondaryDelta;
-    };
-
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponderCapture: shouldCaptureSwipe,
-      onMoveShouldSetPanResponder: shouldCaptureSwipe,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_, gestureState) => {
-        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
-        const clamped = Math.max(-36, Math.min(36, delta));
-        shiftAnim.setValue(clamped);
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
-        const velocity = isVerticalRef.current ? gestureState.vy : gestureState.vx;
-        if (Math.abs(delta) >= SWIPE_THRESHOLD || Math.abs(velocity) >= 0.45) {
-          triggerBeadPhysics(delta >= 0 ? 1 : -1, velocity);
-        } else {
-          Animated.spring(shiftAnim, {
-            toValue: 0,
-            damping: 16,
-            stiffness: 220,
-            useNativeDriver: true,
-          }).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        Animated.spring(shiftAnim, {
-          toValue: 0,
-          damping: 16,
-          stiffness: 220,
-          useNativeDriver: true,
-        }).start();
-      },
-    });
-  }, [shiftAnim, triggerBeadPhysics]);
-
-  const handleStageLayout = (event) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width > 0 && height > 0) {
-      setStageSize({ width, height });
-    }
-  };
+  const isAtLimitRef = useRef(isAtLimit);
+  isAtLimitRef.current = isAtLimit;
 
   const width = stageSize.width;
   const height = stageSize.height;
 
-  // Map 350x220 Stitch coordinate system cleanly to current container size
-  const geometry = useMemo(() => {
-    if (isVertical) {
-      const scale = Math.min(height / VIEWBOX_W, width / VIEWBOX_H) * 0.9;
-      return {
-        scale,
-        centerBeadX: width / 2 + 12 * scale,
-        centerBeadY: height / 2,
-      };
-    }
-    const scale = Math.min(width / VIEWBOX_W, height / VIEWBOX_H);
-    const offsetX = (width - VIEWBOX_W * scale) / 2;
-    const offsetY = (height - VIEWBOX_H * scale) / 2;
-    return {
-      scale,
-      offsetX,
-      offsetY,
-      centerBeadX: offsetX + 175 * scale,
-      centerBeadY: offsetY + 98 * scale,
-    };
-  }, [height, isVertical, width]);
+  const curve = useMemo(
+    () => getCurveEndpoints(width, height, isVertical),
+    [width, height, isVertical]
+  );
+  const curveRef = useRef(curve);
+  curveRef.current = curve;
 
-  const animatedTransform = isVertical
-    ? [{ translateY: shiftAnim }, { scale: snapScaleAnim }]
-    : [{ translateX: shiftAnim }, { scale: snapScaleAnim }];
+  const restNodes = useMemo(() => {
+    const arr = [];
+    for (let i = 0; i < PHYSICS_NODE_COUNT; i += 1) {
+      const t = i / (PHYSICS_NODE_COUNT - 1);
+      const pt = evalQuadBezier(curve.p0, curve.p1, curve.p2, t);
+      arr.push({ x: pt.x, y: pt.y });
+    }
+    return arr;
+  }, [curve]);
+
+  const physicsRef = useRef(null);
+  if (!physicsRef.current) {
+    physicsRef.current = createTasbihString(restNodes, {
+      kNeighbor: 150,
+      kRest: 68,
+      damping: 0.87,
+    });
+  }
+
+  useEffect(() => {
+    physicsRef.current?.setRestPositions(restNodes);
+    physicsRef.current?.reset();
+    setPhysicsTick((t) => t + 1);
+  }, [restNodes]);
+
+  const startPhysicsLoop = useCallback(() => {
+    if (physicsRafRef.current) return;
+    lastFrameTimeRef.current = Date.now();
+    const tick = () => {
+      const now = Date.now();
+      const dt = (now - lastFrameTimeRef.current) / 1000;
+      lastFrameTimeRef.current = now;
+      const engine = physicsRef.current;
+      if (!engine) {
+        physicsRafRef.current = null;
+        return;
+      }
+      engine.step(dt);
+      setPhysicsTick((t) => t + 1);
+      if (engine.isSettled(0.15)) {
+        engine.reset();
+        setPhysicsTick((t) => t + 1);
+        physicsRafRef.current = null;
+        return;
+      }
+      physicsRafRef.current = requestAnimationFrame(tick);
+    };
+    physicsRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const animateSlide = useCallback((direction = 1) => {
+    if (slideRafRef.current) {
+      cancelAnimationFrame(slideRafRef.current);
+      slideRafRef.current = null;
+    }
+    const startPhase = direction >= 0 ? -1 : 1;
+    const duration = 260;
+    const startTime = Date.now();
+    slideValueRef.current = startPhase;
+    setSlidePhase(startPhase);
+
+    const tick = () => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(1, elapsed / duration);
+      // Ease-out cubic for crisp physical settle
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = startPhase * (1 - eased);
+      slideValueRef.current = next;
+      setSlidePhase(next);
+      if (progress < 1) {
+        slideRafRef.current = requestAnimationFrame(tick);
+      } else {
+        slideValueRef.current = 0;
+        setSlidePhase(0);
+        slideRafRef.current = null;
+      }
+    };
+    slideRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  useEffect(() => () => {
+    if (physicsRafRef.current) cancelAnimationFrame(physicsRafRef.current);
+    if (slideRafRef.current) cancelAnimationFrame(slideRafRef.current);
+  }, []);
+
+  const triggerAdvance = useCallback((direction = 1) => {
+    if (isAtLimitRef.current) {
+      // Gentle elastic tug when at target limit
+      const centerIdx = Math.floor(PHYSICS_NODE_COUNT / 2);
+      const engine = physicsRef.current;
+      if (engine) {
+        const node = engine.getNodes()[centerIdx];
+        if (node) {
+          const offset = direction >= 0 ? 12 : -12;
+          engine.grabNode(
+            centerIdx,
+            node.restX + (isVerticalRef.current ? 0 : offset),
+            node.restY + (isVerticalRef.current ? offset : 0)
+          );
+          engine.step(0.016);
+          engine.release();
+          startPhysicsLoop();
+        }
+      }
+      return;
+    }
+    animateSlide(direction);
+    onAdvanceRef.current?.();
+  }, [animateSlide, startPhysicsLoop]);
+
+  const touchModeRef = useRef('none'); // 'center' | 'string'
+  const grabbedNodeRef = useRef(-1);
+  const touchStartRef = useRef({ x: 0, y: 0 });
+
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: (evt) => {
+      const { locationX, locationY } = evt.nativeEvent;
+      touchStartRef.current = { x: locationX, y: locationY };
+
+      const centerPt = evalQuadBezier(
+        curveRef.current.p0,
+        curveRef.current.p1,
+        curveRef.current.p2,
+        0.5
+      );
+      const distToCenter = Math.hypot(locationX - centerPt.x, locationY - centerPt.y);
+
+      if (distToCenter <= 46) {
+        touchModeRef.current = 'center';
+        grabbedNodeRef.current = -1;
+      } else {
+        touchModeRef.current = 'string';
+        const engine = physicsRef.current;
+        if (engine) {
+          const nearest = engine.findNearestNode(locationX, locationY);
+          // Clamp away from extreme fixed endpoints so arc remains anchored off-screen
+          const safeIndex = Math.max(1, Math.min(PHYSICS_NODE_COUNT - 2, nearest));
+          grabbedNodeRef.current = safeIndex;
+          engine.grabNode(safeIndex, locationX, locationY);
+          startPhysicsLoop();
+        }
+      }
+    },
+    onPanResponderMove: (evt, gestureState) => {
+      if (touchModeRef.current === 'string') {
+        const engine = physicsRef.current;
+        const idx = grabbedNodeRef.current;
+        if (engine && idx >= 0) {
+          const { locationX, locationY } = evt.nativeEvent;
+          engine.grabNode(idx, locationX, locationY);
+          startPhysicsLoop();
+        }
+      } else if (touchModeRef.current === 'center' && !isAtLimitRef.current) {
+        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
+        const clamped = Math.max(-0.85, Math.min(0.85, delta / 75));
+        slideValueRef.current = clamped;
+        setSlidePhase(clamped);
+      }
+    },
+    onPanResponderRelease: (_, gestureState) => {
+      const dist = Math.hypot(gestureState.dx, gestureState.dy);
+      if (touchModeRef.current === 'center') {
+        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
+        const velocity = isVerticalRef.current ? gestureState.vy : gestureState.vx;
+        if (dist <= TAP_SLOP) {
+          triggerAdvance(1);
+        } else if (Math.abs(delta) >= SWIPE_THRESHOLD || Math.abs(velocity) >= 0.45) {
+          triggerAdvance(delta >= 0 ? 1 : -1);
+        } else {
+          setSlidePhase(0);
+          slideValueRef.current = 0;
+        }
+      } else if (touchModeRef.current === 'string') {
+        physicsRef.current?.release();
+        startPhysicsLoop();
+      }
+      touchModeRef.current = 'none';
+      grabbedNodeRef.current = -1;
+    },
+    onPanResponderTerminate: () => {
+      if (touchModeRef.current === 'string') {
+        physicsRef.current?.release();
+        startPhysicsLoop();
+      }
+      setSlidePhase(0);
+      slideValueRef.current = 0;
+      touchModeRef.current = 'none';
+      grabbedNodeRef.current = -1;
+    },
+  }), [startPhysicsLoop, triggerAdvance]);
+
+  const handleStageLayout = (event) => {
+    const { width: nextW, height: nextH } = event.nativeEvent.layout;
+    if (nextW > 0 && nextH > 0) {
+      setStageSize({ width: nextW, height: nextH });
+    }
+  };
+
+  const textureImage = useSkiaTexture(material);
+  const physicsNodes = physicsRef.current?.getNodes() || restNodes;
+  const cordSvgPath = buildCordSvgPath(physicsNodes);
+
+  // Center focal bead position (includes live physics displacement)
+  const centerBase = evalQuadBezier(curve.p0, curve.p1, curve.p2, 0.5);
+  const centerDisp = getNodeDisplacement(physicsNodes, 0.5);
+  const centerBeadX = centerBase.x + centerDisp.dx;
+  const centerBeadY = centerBase.y + centerDisp.dy;
+
+  const dividerSlots = [-1.5, 1.5];
+  const rightDividerT = Math.max(-0.2, Math.min(1.2, 0.5 + (1.5 + slidePhase) * SLOT_STEP_T));
+  const rightDividerBase = evalQuadBezier(curve.p0, curve.p1, curve.p2, rightDividerT);
+  const rightDividerDisp = getNodeDisplacement(physicsNodes, rightDividerT);
+  const tasselX = rightDividerBase.x + rightDividerDisp.dx;
+  const tasselY = rightDividerBase.y + rightDividerDisp.dy;
 
   const renderSkiaStrand = () => {
     const {
@@ -248,288 +441,302 @@ export default function TasbihBeadTrack({
       RoundedRect,
       RadialGradient,
       LinearGradient: SkiaLinearGradient,
+      ImageShader,
       Shadow,
       DashPathEffect,
       vec,
     } = SkiaModule;
 
-    const shadowColor = isDark ? 'rgba(0, 0, 0, 0.55)' : 'rgba(17, 19, 21, 0.22)';
+    const shadowColor = isDark ? 'rgba(0, 0, 0, 0.58)' : 'rgba(17, 19, 21, 0.24)';
     const shadowDy = isDark ? 10 : 8;
     const shadowBlur = isDark ? 12 : 9;
 
-    const rootTransform = isVertical
-      ? [
-          { translateX: width / 2 },
-          { translateY: height / 2 },
-          { rotate: Math.PI / 2 },
-          { scale: geometry.scale },
-          { translateX: -VIEWBOX_W / 2 },
-          { translateY: -VIEWBOX_H / 2 },
-        ]
-      : [
-          { translateX: geometry.offsetX },
-          { translateY: geometry.offsetY },
-          { scale: geometry.scale },
-        ];
+    const tasselPath = isVertical
+      ? `M ${tasselX} ${tasselY} L ${tasselX - 28} ${tasselY - 5} M ${tasselX} ${tasselY} L ${tasselX - 30} ${tasselY - 1.5} M ${tasselX} ${tasselY} L ${tasselX - 30} ${tasselY + 1.5} M ${tasselX} ${tasselY} L ${tasselX - 28} ${tasselY + 5}`
+      : `M ${tasselX} ${tasselY} L ${tasselX - 6} ${tasselY + 34} M ${tasselX} ${tasselY} L ${tasselX - 2} ${tasselY + 37} M ${tasselX} ${tasselY} L ${tasselX + 2} ${tasselY + 37} M ${tasselX} ${tasselY} L ${tasselX + 6} ${tasselY + 34}`;
 
     return (
       <Canvas style={{ width, height }} pointerEvents="none">
-        <Group transform={rootTransform}>
-          {/* Dual-tone woven braided cord */}
-          <Path
-            path={CORD_PATH}
-            style="stroke"
-            strokeWidth={4.5}
-            strokeCap="round"
-          >
-            <SkiaLinearGradient
-              start={vec(10, 156)}
-              end={vec(340, 156)}
-              colors={CORD_COLORS}
-              positions={CORD_POSITIONS}
-            />
-          </Path>
-          <Path
-            path={CORD_PATH}
-            style="stroke"
-            strokeWidth={4.5}
-            color="rgba(62, 39, 18, 0.25)"
-          >
-            <DashPathEffect intervals={[3, 4]} />
-          </Path>
-
-          {/* Hanging 4-strand woven tassel from right brass divider (imameh) */}
-          <Path
-            path={TASSEL_PATH}
-            style="stroke"
-            strokeWidth={2}
-            strokeCap="round"
-            color="#8C7A63"
+        {/* Continuous braided cord spanning edge-to-edge */}
+        <Path
+          path={cordSvgPath}
+          style="stroke"
+          strokeWidth={4.5}
+          strokeCap="round"
+        >
+          <SkiaLinearGradient
+            start={vec(curve.p0.x, curve.p0.y)}
+            end={vec(curve.p2.x, curve.p2.y)}
+            colors={CORD_COLORS}
+            positions={CORD_POSITIONS}
           />
-          <RoundedRect x={264} y={119} width={8} height={6} r={2}>
-            <SkiaLinearGradient
-              start={vec(264, 119)}
-              end={vec(272, 125)}
-              colors={BRASS_COLORS}
-              positions={BRASS_POSITIONS}
-            />
-          </RoundedRect>
+        </Path>
+        <Path
+          path={cordSvgPath}
+          style="stroke"
+          strokeWidth={4.5}
+          color="rgba(62, 39, 18, 0.25)"
+        >
+          <DashPathEffect intervals={[3, 4]} />
+        </Path>
 
-          {/* 2 Brushed-brass oval divider beads */}
-          {DIVIDER_SPECS.map((divider) => (
+        {/* Hanging 4-strand woven tassel anchored to right brass divider */}
+        <Path
+          path={tasselPath}
+          style="stroke"
+          strokeWidth={2}
+          strokeCap="round"
+          color="#8C7A63"
+        />
+        <RoundedRect x={tasselX - 4} y={tasselY - 3} width={8} height={6} r={2}>
+          <SkiaLinearGradient
+            start={vec(tasselX - 4, tasselY - 3)}
+            end={vec(tasselX + 4, tasselY + 3)}
+            colors={BRASS_COLORS}
+            positions={BRASS_POSITIONS}
+          />
+        </RoundedRect>
+
+        {/* Sliding brass divider beads */}
+        {dividerSlots.map((slot) => {
+          const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
+          if (t < -0.15 || t > 1.15) return null;
+          const pt = evalQuadBezier(curve.p0, curve.p1, curve.p2, t);
+          const disp = getNodeDisplacement(physicsNodes, t);
+          const cx = pt.x + disp.dx;
+          const cy = pt.y + disp.dy;
+          const rx = 6;
+          const ry = 12;
+          return (
             <Group
-              key={divider.id}
-              origin={vec(divider.cx, divider.cy)}
-              transform={[{ rotate: toRad(divider.deg) }]}
+              key={`div-${slot}`}
+              origin={vec(cx, cy)}
+              transform={[{ rotate: pt.angle }]}
             >
-              <Oval
-                x={divider.cx - divider.rx}
-                y={divider.cy - divider.ry}
-                width={divider.rx * 2}
-                height={divider.ry * 2}
-              >
+              <Oval x={cx - rx} y={cy - ry} width={rx * 2} height={ry * 2}>
                 <SkiaLinearGradient
-                  start={vec(divider.cx - divider.rx, divider.cy - divider.ry)}
-                  end={vec(divider.cx + divider.rx, divider.cy + divider.ry)}
+                  start={vec(cx - rx, cy - ry)}
+                  end={vec(cx + rx, cy + ry)}
                   colors={BRASS_COLORS}
                   positions={BRASS_POSITIONS}
                 />
                 <Shadow dx={0} dy={shadowDy * 0.7} blur={shadowBlur * 0.7} color={shadowColor} />
               </Oval>
             </Group>
-          ))}
+          );
+        })}
 
-          {/* 5 Photorealistic 3D shaded beads */}
-          {BEAD_SPECS.map((bead) => {
-            const gradCx = bead.cx - bead.r + palette.gradCxRatio * bead.r * 2;
-            const gradCy = bead.cy - bead.r + palette.gradCyRatio * bead.r * 2;
+        {/* Sliding 3D photographic-textured beads extending off-screen */}
+        {BEAD_SLOT_INDICES.map((slot) => {
+          const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
+          if (t < -0.18 || t > 1.18) return null;
+          const pt = evalQuadBezier(curve.p0, curve.p1, curve.p2, t);
+          const disp = getNodeDisplacement(physicsNodes, t);
+          const cx = pt.x + disp.dx;
+          const cy = pt.y + disp.dy;
+          const r = getBeadRadius(t, 32);
+          const isFocal = Math.abs(t - 0.5) < 0.06;
 
-            return (
-              <Group key={bead.id}>
-                <Circle cx={bead.cx} cy={bead.cy} r={bead.r}>
+          const gradCx = cx - r * 0.32;
+          const gradCy = cy - r * 0.38;
+
+          return (
+            <Group key={`bead-${slot}`}>
+              {/* Drop shadow + photographic bead texture */}
+              <Circle cx={cx} cy={cy} r={r}>
+                {textureImage ? (
+                  <ImageShader
+                    image={textureImage}
+                    fit="cover"
+                    rect={{ x: cx - r, y: cy - r, width: r * 2, height: r * 2 }}
+                  />
+                ) : (
                   <RadialGradient
                     c={vec(gradCx, gradCy)}
-                    r={bead.r * 1.36}
+                    r={r * 1.36}
                     colors={palette.colors}
                     positions={palette.positions}
                   />
-                  <Shadow dx={0} dy={shadowDy} blur={shadowBlur} color={shadowColor} />
-                </Circle>
-                {bead.focal && (
-                  <Circle
-                    cx={bead.cx}
-                    cy={bead.cy}
-                    r={bead.r}
-                    style="stroke"
-                    strokeWidth={1.8}
-                    color="#D97706"
-                  />
                 )}
-                <Group
-                  origin={vec(bead.specX, bead.specY)}
-                  transform={[{ rotate: toRad(-25) }]}
-                >
-                  <Oval
-                    x={bead.specX - bead.specRx}
-                    y={bead.specY - bead.specRy}
-                    width={bead.specRx * 2}
-                    height={bead.specRy * 2}
-                    color={`rgba(255, 255, 255, ${bead.specAlpha})`}
-                  />
-                </Group>
+                <Shadow dx={0} dy={shadowDy} blur={shadowBlur} color={shadowColor} />
+              </Circle>
+
+              {/* Realistic 3D spherical shading overlay on top of photographic texture */}
+              <Circle cx={cx} cy={cy} r={r}>
+                <RadialGradient
+                  c={vec(gradCx, gradCy)}
+                  r={r * 1.25}
+                  colors={[
+                    'rgba(255, 255, 255, 0.24)',
+                    'rgba(255, 255, 255, 0.0)',
+                    'rgba(0, 0, 0, 0.32)',
+                    'rgba(0, 0, 0, 0.62)',
+                  ]}
+                  positions={[0, 0.42, 0.82, 1]}
+                />
+              </Circle>
+
+              {/* Subtle rim light on bottom-right edge */}
+              {isFocal && (
+                <Circle
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  style="stroke"
+                  strokeWidth={1.8}
+                  color="#D97706"
+                />
+              )}
+
+              {/* Crisp specular highlight dot */}
+              <Group
+                origin={vec(cx - r * 0.32, cy - r * 0.36)}
+                transform={[{ rotate: -0.44 }]}
+              >
+                <Oval
+                  x={cx - r * 0.32 - r * 0.28}
+                  y={cy - r * 0.36 - r * 0.14}
+                  width={r * 0.56}
+                  height={r * 0.28}
+                  color="rgba(255, 255, 255, 0.38)"
+                />
               </Group>
-            );
-          })}
-        </Group>
+            </Group>
+          );
+        })}
       </Canvas>
     );
   };
 
-  const renderFallbackStrand = () => {
-    const scale = geometry.scale || 1;
-    return (
-      <View
-        testID="tasbih-fallback-strand"
-        style={[
-          styles.fallbackStage,
-          isVertical && styles.fallbackStageVertical,
-        ]}
-      >
-        <View style={styles.fallbackCord} />
-        <View style={styles.fallbackBeadRow}>
-          {BEAD_SPECS.map((bead, idx) => {
-            const diameter = Math.round(bead.r * 2 * Math.min(scale, 1));
-            const arcDip = (bead.cy - 98) * 0.55;
-            return (
-              <React.Fragment key={bead.id}>
-                {idx === 1 && <View testID="tasbih-brass-divider-left" style={styles.fallbackDivider} />}
-                <View
-                  testID={`tasbih-bead-${bead.id}`}
-                  style={[
-                    styles.fallbackBeadWrap,
-                    {
-                      width: diameter,
-                      height: diameter,
-                      borderRadius: diameter / 2,
-                      transform: [{ translateY: arcDip }],
-                    },
-                  ]}
-                >
-                  <LinearGradient
-                    colors={palette.swatchColors}
-                    start={{ x: 0.2, y: 0.15 }}
-                    end={{ x: 0.85, y: 0.9 }}
-                    style={[
-                      styles.fallbackBeadSphere,
-                      {
-                        width: diameter,
-                        height: diameter,
-                        borderRadius: diameter / 2,
-                        borderWidth: bead.focal ? 1.8 : 0,
-                        borderColor: bead.focal ? '#D97706' : 'transparent',
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.fallbackSpecular,
-                        {
-                          width: diameter * 0.3,
-                          height: diameter * 0.15,
-                          borderRadius: diameter * 0.15,
-                          top: diameter * 0.16,
-                          left: diameter * 0.18,
-                        },
-                      ]}
-                    />
-                  </LinearGradient>
+  const renderFallbackStrand = () => (
+    <View
+      testID="tasbih-fallback-strand"
+      style={[styles.fallbackStage, isVertical && styles.fallbackStageVertical]}
+    >
+      <View style={styles.fallbackCord} />
+      <View style={styles.fallbackBeadRow}>
+        {[-2, -1, 0, 1, 2].map((slot) => {
+          const t = 0.5 + (slot + slidePhase) * SLOT_STEP_T;
+          const r = getBeadRadius(t, 30);
+          const diameter = Math.round(r * 2);
+          const isFocal = slot === 0;
+          const arcDip = Math.abs(slot) * Math.abs(slot) * 7;
+          return (
+            <React.Fragment key={`fb-${slot}`}>
+              {slot === -1 && (
+                <View testID="tasbih-brass-divider-left" style={styles.fallbackDivider} />
+              )}
+              <View
+                testID={`tasbih-bead-${slot === 0 ? 'center' : slot}`}
+                style={[
+                  styles.fallbackBeadWrap,
+                  {
+                    width: diameter,
+                    height: diameter,
+                    borderRadius: diameter / 2,
+                    transform: [{ translateY: arcDip }],
+                    borderWidth: isFocal ? 1.8 : 0,
+                    borderColor: isFocal ? '#D97706' : 'transparent',
+                    overflow: 'hidden',
+                  },
+                ]}
+              >
+                <Image
+                  source={MATERIAL_TEXTURES[material] || MATERIAL_TEXTURES.olive}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                />
+                <LinearGradient
+                  colors={['rgba(255,255,255,0.22)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.48)']}
+                  start={{ x: 0.2, y: 0.15 }}
+                  end={{ x: 0.85, y: 0.9 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              </View>
+              {slot === 1 && (
+                <View style={styles.fallbackDividerTasselGroup}>
+                  <View testID="tasbih-brass-divider-right" style={styles.fallbackDivider} />
+                  <View testID="tasbih-tassel" style={styles.fallbackTassel} />
                 </View>
-                {idx === 3 && (
-                  <View style={styles.fallbackDividerTasselGroup}>
-                    <View testID="tasbih-brass-divider-right" style={styles.fallbackDivider} />
-                    <View testID="tasbih-tassel" style={styles.fallbackTassel} />
-                  </View>
-                )}
-              </React.Fragment>
-            );
-          })}
-        </View>
+              )}
+            </React.Fragment>
+          );
+        })}
       </View>
-    );
-  };
+    </View>
+  );
 
-  const centerBadgeSize = Math.max(44, Math.round(58 * geometry.scale));
+  const centerBadgeSize = 58;
   const centerFontSize = count >= 100 ? 14 : 17;
+
+  const captionText = isAtLimit
+    ? 'Target reached · Tap Reset to start again'
+    : isVertical
+      ? 'Swipe up or tap bead'
+      : 'Swipe across or tap bead';
 
   return (
     <View
       testID="tasbih-bead-arc"
-      accessibilityLabel={`3D Tasbih strand in ${orientation} mode. Swipe or tap to count.`}
+      accessibilityLabel={`Tasbih strand in ${orientation} mode. Swipe or tap center bead to count.`}
       style={[
         styles.container,
         isVertical ? styles.containerVertical : styles.containerHorizontal,
       ]}
       {...panResponder.panHandlers}
     >
-      <Pressable
+      <View
         testID="tasbih-bead-swipe-area"
         accessibilityRole="button"
         accessibilityLabel={
-          isVertical
-            ? 'Swipe up or tap bead to count dhikr'
-            : 'Swipe across or tap bead to count dhikr'
+          isAtLimit
+            ? 'Target reached. Tap Reset to start again.'
+            : isVertical
+              ? 'Swipe up or tap bead to count dhikr'
+              : 'Swipe across or tap bead to count dhikr'
         }
-        onPress={() => triggerBeadPhysics(1, 0.5)}
         onLayout={handleStageLayout}
+        onPress={() => triggerAdvance(1)}
         style={styles.stagePressable}
       >
-        <Animated.View
+        {SkiaModule ? renderSkiaStrand() : renderFallbackStrand()}
+
+        {/* Live count stamped directly on the center focal bead */}
+        <View
+          pointerEvents="none"
           style={[
-            styles.animatedStage,
-            { transform: animatedTransform },
+            styles.centerBeadCountOverlay,
+            {
+              width: centerBadgeSize,
+              height: centerBadgeSize,
+              left: centerBeadX - centerBadgeSize / 2,
+              top: centerBeadY - centerBadgeSize / 2,
+            },
           ]}
         >
-          {SkiaModule ? renderSkiaStrand() : renderFallbackStrand()}
-
-          {/* Live count stamped directly on the center focal bead */}
-          <View
-            pointerEvents="none"
+          <Text
+            testID="tasbih-center-bead-count"
             style={[
-              styles.centerBeadCountOverlay,
+              styles.centerBeadCountText,
               {
-                width: centerBadgeSize,
-                height: centerBadgeSize,
-                left: geometry.centerBeadX - centerBadgeSize / 2,
-                top: geometry.centerBeadY - centerBadgeSize / 2,
+                fontSize: centerFontSize,
+                color: palette.textColor,
               },
             ]}
           >
-            <Text
-              testID="tasbih-center-bead-count"
-              style={[
-                styles.centerBeadCountText,
-                {
-                  fontSize: centerFontSize,
-                  color: palette.textColor,
-                },
-              ]}
-            >
-              {count}
-            </Text>
-          </View>
-        </Animated.View>
-      </Pressable>
+            {count}
+          </Text>
+        </View>
+      </View>
 
       <Text
         testID="tasbih-swipe-hint"
         style={[
           styles.swipeHint,
-          { color: isDark ? '#A4ABA5' : '#3E4A41' },
+          { color: isAtLimit ? (isDark ? '#55BF83' : '#0E6B4E') : (isDark ? '#A4ABA5' : '#3E4A41') },
         ]}
       >
-        {isVertical
-          ? 'Swipe up or tap bead • Momentum enabled'
-          : 'Swipe across or tap bead • Momentum enabled'}
+        {captionText}
       </Text>
     </View>
   );
@@ -540,22 +747,17 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
   },
   containerHorizontal: {
-    height: 248,
+    height: STAGE_HEIGHT_HORIZONTAL,
   },
   containerVertical: {
-    height: 312,
+    height: STAGE_HEIGHT_VERTICAL,
   },
   stagePressable: {
     flex: 1,
     width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  animatedStage: {
-    width: '100%',
-    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -569,7 +771,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Unbounded-Bold',
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.25)',
+    textShadowColor: 'rgba(0, 0, 0, 0.35)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
@@ -579,6 +781,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     textAlign: 'center',
     marginTop: 4,
+    paddingHorizontal: 20,
   },
   fallbackStage: {
     width: '100%',
@@ -592,8 +795,8 @@ const styles = StyleSheet.create({
   },
   fallbackCord: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    left: -16,
+    right: -16,
     height: 4,
     borderRadius: 2,
     backgroundColor: '#8C7A63',
@@ -603,25 +806,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    paddingHorizontal: 18,
+    paddingHorizontal: 8,
   },
   fallbackBeadWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  fallbackBeadSphere: {
     position: 'relative',
-    overflow: 'hidden',
-  },
-  fallbackSpecular: {
-    position: 'absolute',
-    backgroundColor: 'rgba(255, 255, 255, 0.34)',
-    transform: [{ rotate: '-25deg' }],
   },
   fallbackDivider: {
-    width: 11,
-    height: 22,
-    borderRadius: 6,
+    width: 10,
+    height: 20,
+    borderRadius: 5,
     backgroundColor: '#D97706',
   },
   fallbackDividerTasselGroup: {
@@ -630,7 +825,7 @@ const styles = StyleSheet.create({
   },
   fallbackTassel: {
     width: 6,
-    height: 28,
+    height: 26,
     marginTop: 2,
     borderRadius: 3,
     backgroundColor: '#8C7A63',

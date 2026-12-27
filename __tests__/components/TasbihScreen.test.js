@@ -62,14 +62,15 @@ describe('TasbihScreen', () => {
     jest.clearAllMocks();
   });
 
-  it('renders the 1:1 Stitch 3D Tasbih layout without giant circle or pocket mode controls', async () => {
-    const { getByText, getByTestId, queryByTestId } = renderScreen();
+  it('renders the clean Tasbih layout with updated copy and Bead Style swatches', async () => {
+    const { getByText, getByTestId, queryByTestId, queryByText } = renderScreen();
 
     await waitFor(() => {
-      expect(getByText('3D Tasbih')).toBeTruthy();
+      expect(getByText('Tasbih')).toBeTruthy();
     });
 
-    expect(getByText('Tactile Dhikr')).toBeTruthy();
+    expect(queryByText('3D Tasbih')).toBeNull();
+    expect(queryByText('Tactile Dhikr')).toBeNull();
     expect(getByTestId('tasbih-orientation-toggle')).toBeTruthy();
     expect(getByText('Horizontal')).toBeTruthy();
     expect(queryByTestId('tasbih-voice-toggle')).toBeNull();
@@ -78,13 +79,15 @@ describe('TasbihScreen', () => {
     expect(getByTestId('tasbih-count').props.children).toBe(0);
     expect(getByTestId('tasbih-target-readout').props.children.join('')).toBe('/ 33');
 
-    // Hero 3D curved strand with center bead count and caption
+    // Hero edge-to-edge strand with center bead count and cleaned caption
     expect(getByTestId('tasbih-bead-arc')).toBeTruthy();
     expect(getByTestId('tasbih-center-bead-count').props.children).toBe(0);
-    expect(getByText('Swipe across or tap bead • Momentum enabled')).toBeTruthy();
+    expect(getByText('Swipe across or tap bead')).toBeTruthy();
+    expect(queryByText(/Momentum enabled/)).toBeNull();
 
-    // 5-column Real-World Material Picker & Reset
-    expect(getByText('Real-World Material')).toBeTruthy();
+    // 5-column Bead Style Picker & Reset
+    expect(getByText('Bead Style')).toBeTruthy();
+    expect(queryByText('Real-World Material')).toBeNull();
     expect(getByTestId('tasbih-reset-button')).toBeTruthy();
     expect(getByTestId('tasbih-material-olive').props.accessibilityState.selected).toBe(true);
     expect(getByTestId('tasbih-material-amber')).toBeTruthy();
@@ -120,7 +123,7 @@ describe('TasbihScreen', () => {
     await waitFor(() => {
       expect(getByText('Vertical')).toBeTruthy();
       expect(getByTestId('tasbih-vertical-stage')).toBeTruthy();
-      expect(getByText('Swipe up or tap bead • Momentum enabled')).toBeTruthy();
+      expect(getByText('Swipe up or tap bead')).toBeTruthy();
     });
   });
 
@@ -153,6 +156,21 @@ describe('TasbihScreen', () => {
 
     fireEvent.press(getByTestId('tasbih-dhikr-close'));
     await waitFor(() => expect(queryByTestId('tasbih-dhikr-modal')).toBeNull());
+  });
+
+  it('supports setting a custom target count via the target readout and modal input', async () => {
+    const { getByTestId, getByText } = renderScreen();
+
+    fireEvent.press(getByTestId('tasbih-target-trigger'));
+    await waitFor(() => expect(getByTestId('tasbih-custom-target-input')).toBeTruthy());
+    expect(getByText('Custom Target')).toBeTruthy();
+
+    fireEvent.changeText(getByTestId('tasbih-custom-target-input'), '12');
+    fireEvent.press(getByTestId('tasbih-custom-target-apply'));
+
+    await waitFor(() => {
+      expect(getByTestId('tasbih-target-readout').props.children.join('')).toBe('/ 12');
+    });
   });
 
   it('switches among all 5 real-world materials', async () => {
