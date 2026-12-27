@@ -72,10 +72,9 @@ describe('TasbihScreen', () => {
     expect(getByText('Tactile Dhikr')).toBeTruthy();
     expect(getByTestId('tasbih-orientation-toggle')).toBeTruthy();
     expect(getByText('Horizontal')).toBeTruthy();
-    expect(getByTestId('tasbih-voice-toggle')).toBeTruthy();
-    expect(getByText('Voice')).toBeTruthy();
+    expect(queryByTestId('tasbih-voice-toggle')).toBeNull();
     expect(getByText('سُبْحَانَ اللَّهِ')).toBeTruthy();
-    expect(getByText('Listening for "SubhanAllah"')).toBeTruthy();
+    expect(getByText('SubhanAllah · Tap to change')).toBeTruthy();
     expect(getByTestId('tasbih-count').props.children).toBe(0);
     expect(getByTestId('tasbih-target-readout').props.children.join('')).toBe('/ 33');
 
@@ -125,26 +124,6 @@ describe('TasbihScreen', () => {
     });
   });
 
-  it('toggles Voice Mode pill and updates the status pill copy', async () => {
-    const { getByTestId, getByText } = renderScreen();
-
-    expect(getByText('Listening for "SubhanAllah"')).toBeTruthy();
-
-    fireEvent.press(getByTestId('tasbih-voice-toggle'));
-
-    await waitFor(() => {
-      expect(getByText('SubhanAllah · Tap to change')).toBeTruthy();
-      expect(getByTestId('tasbih-voice-toggle').props.accessibilityState.selected).toBe(false);
-    });
-
-    fireEvent.press(getByTestId('tasbih-voice-toggle'));
-
-    await waitFor(() => {
-      expect(getByText('Listening for "SubhanAllah"')).toBeTruthy();
-      expect(getByTestId('tasbih-voice-toggle').props.accessibilityState.selected).toBe(true);
-    });
-  });
-
   it('opens the Select Dhikr bottom sheet modal and updates active dhikr & target count', async () => {
     const { getByTestId, getByText, queryByTestId } = renderScreen();
 
@@ -165,7 +144,7 @@ describe('TasbihScreen', () => {
       expect(queryByTestId('tasbih-dhikr-modal')).toBeNull();
       expect(getByTestId('tasbih-arabic-phrase').props.children).toBe('اللَّهُ أَكْبَرُ');
       expect(getByTestId('tasbih-target-readout').props.children.join('')).toBe('/ 34');
-      expect(getByText('Listening for "Allahu Akbar"')).toBeTruthy();
+      expect(getByText('Allahu Akbar · Tap to change')).toBeTruthy();
     });
 
     // Re-open via status pill and dismiss with close button

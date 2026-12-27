@@ -74,14 +74,12 @@ export default function TasbihScreen() {
     material,
     orientation,
     dhikrId,
-    voiceMode,
     hapticsEnabled,
     increment,
     reset,
     setMaterial,
     setOrientation,
     setDhikr,
-    setVoiceMode,
   } = useTasbih();
 
   const [dhikrModalVisible, setDhikrModalVisible] = useState(false);
@@ -101,10 +99,6 @@ export default function TasbihScreen() {
 
   const handleToggleOrientation = () => {
     setOrientation(isVertical ? 'horizontal' : 'vertical');
-  };
-
-  const handleToggleVoice = () => {
-    setVoiceMode(!voiceMode);
   };
 
   const handleSelectDhikr = (presetId) => {
@@ -128,9 +122,7 @@ export default function TasbihScreen() {
     );
   };
 
-  const statusPillText = voiceMode
-    ? `Listening for "${activeDhikr.transliteration}"`
-    : `${activeDhikr.transliteration} · Tap to change`;
+  const statusPillText = `${activeDhikr.transliteration} · Tap to change`;
 
   return (
     <SafeAreaView
@@ -168,35 +160,6 @@ export default function TasbihScreen() {
                 {isVertical ? 'Vertical' : 'Horizontal'}
               </Text>
             </TouchableOpacity>
-
-            <TouchableOpacity
-              testID="tasbih-voice-toggle"
-              accessibilityRole="button"
-              accessibilityState={{ selected: voiceMode }}
-              accessibilityLabel={`Voice mode ${voiceMode ? 'on' : 'paused'}. Tap to toggle.`}
-              onPress={handleToggleVoice}
-              style={[
-                styles.headerPill,
-                {
-                  backgroundColor: voiceMode ? colors.sageBg : colors.containerLow,
-                  borderColor: voiceMode ? colors.sageBorder : colors.border,
-                },
-              ]}
-            >
-              <Ionicons
-                name={voiceMode ? 'mic' : 'mic-off-outline'}
-                size={14}
-                color={voiceMode ? colors.primary : colors.muted}
-              />
-              <Text
-                style={[
-                  styles.headerPillText,
-                  { color: voiceMode ? (isDark ? colors.primary : colors.onSage) : colors.muted },
-                ]}
-              >
-                Voice
-              </Text>
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -230,15 +193,10 @@ export default function TasbihScreen() {
               },
             ]}
           >
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: voiceMode ? colors.activeDot : colors.muted },
-              ]}
-            />
             <Text style={[styles.statusPillText, { color: colors.muted }]}>
               {statusPillText}
             </Text>
+            <Ionicons name="chevron-down" size={14} color={colors.muted} />
           </TouchableOpacity>
 
           <View style={styles.counterRow}>
