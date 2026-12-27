@@ -250,6 +250,7 @@ export default function TasbihScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            style={styles.dhikrScroll}
             contentContainerStyle={styles.dhikrRow}
             testID="tasbih-dhikr-row"
           >
@@ -480,9 +481,14 @@ const styles = StyleSheet.create({
     fontFamily: 'Syne-Bold',
     fontSize: 11,
   },
+  dhikrScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   dhikrRow: {
     gap: 8,
     paddingVertical: 2,
+    alignItems: 'center',
   },
   dhikrPill: {
     paddingHorizontal: 14,
