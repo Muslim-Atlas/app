@@ -45,10 +45,24 @@ const DEFAULT_COORDS = { latitude: 51.5074, longitude: -0.1278 };
 const SCATTER_HEIGHT = 136;
 const DOT_SIZE = 15;
 
-// Static require map using the completed Stage 5 3D courtyard PNGs so Stage 0-5 are 100% pixel-locked
+// Static require map for all 12 shadow-free 5-section architectural Courtyard PNGs (Stage 0 sketch -> Stage 5 complete)
 const COURTYARD_IMAGES = {
-  minA: require('../../assets/courtyard/courtyard_minA_s5_transparent.png'),
-  minB: require('../../assets/courtyard/courtyard_minB_s5_transparent.png'),
+  minA: [
+    require('../../assets/courtyard/courtyard_minA_s0_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s1_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s2_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s3_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s4_transparent.png'),
+    require('../../assets/courtyard/courtyard_minA_s5_transparent.png'),
+  ],
+  minB: [
+    require('../../assets/courtyard/courtyard_minB_s0_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s1_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s2_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s3_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s4_transparent.png'),
+    require('../../assets/courtyard/courtyard_minB_s5_transparent.png'),
+  ],
 };
 
 const STATUS_VISUALS = {
@@ -213,7 +227,6 @@ export default function PrayerTrackerScreen({
   const [liveTime, setLiveTime] = useState(() => nowProp || new Date());
   const [pageOffset, setPageOffset] = useState(0);
   const [themeOverrideKey, setThemeOverrideKey] = useState(null);
-  const [courtyardWidth, setCourtyardWidth] = useState(340);
 
   // Modal state: single modal for Log Prayer <-> On Time Drum Picker to avoid nested Modal issues on iOS
   const [activePrayer, setActivePrayer] = useState(null);
@@ -272,8 +285,7 @@ export default function PrayerTrackerScreen({
     return COURTYARD_THEMES.find((t) => t.key === themeOverrideKey) || defaultCourtyardTheme;
   }, [themeOverrideKey, defaultCourtyardTheme]);
 
-  const courtyardSource = COURTYARD_IMAGES[courtyardTheme.key];
-  const courtyardRevealPct = Math.round((courtyardStage / 5) * 100);
+  const courtyardSource = COURTYARD_IMAGES[courtyardTheme.key][courtyardStage] || COURTYARD_IMAGES.minA[0];
 
   const countdown = useMemo(
     () => getNextPrayerCountdown(prayerTimes, now),
@@ -855,40 +867,14 @@ export default function PrayerTrackerScreen({
             </TouchableOpacity>
           </View>
 
-          <View
-            style={styles.courtyardStageWrap}
-            onLayout={(e) => {
-              const nextW = Math.round(e.nativeEvent.layout.width);
-              if (nextW > 0 && nextW !== courtyardWidth) {
-                setCourtyardWidth(nextW);
-              }
-            }}
-          >
-            {/* Monochrome base outline of the EXACT same Stage 5 courtyard */}
+          <View style={styles.courtyardStageWrap}>
             <Image
-              testID="courtyard-artwork-base"
+              testID="courtyard-artwork"
               source={courtyardSource}
-              style={[styles.courtyardImage, styles.courtyardImageBlueprint]}
+              style={styles.courtyardImage}
               resizeMode="contain"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
+              accessibilityLabel={`${courtyardTheme.label} courtyard stage ${courtyardStage} of 5`}
             />
-            {/* Full-color Stage 5 overlay clipped smoothly left-to-right by stage / 5 */}
-            <View
-              testID="courtyard-reveal-clip"
-              style={[
-                styles.courtyardRevealClip,
-                { width: `${courtyardRevealPct}%` },
-              ]}
-            >
-              <Image
-                testID="courtyard-artwork"
-                source={courtyardSource}
-                style={[styles.courtyardImageOverlay, { width: courtyardWidth }]}
-                resizeMode="contain"
-                accessibilityLabel={`${courtyardTheme.label} courtyard stage ${courtyardStage} of 5`}
-              />
-            </View>
           </View>
         </View>
 

@@ -144,7 +144,6 @@ describe('PrayerTrackerScreen', () => {
     expect(getByTestId('water-bowl-2026-12-27')).toBeTruthy();
     expect(getByTestId('courtyard-card')).toBeTruthy();
     expect(getByTestId('courtyard-artwork')).toBeTruthy();
-    expect(getByTestId('courtyard-reveal-clip')).toBeTruthy();
     expect(getByTestId('courtyard-theme-pill')).toBeTruthy();
 
     // Witr & Tahajjud strip: "Night" removed, only shows "Logged" when logged
