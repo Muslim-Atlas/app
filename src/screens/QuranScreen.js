@@ -55,11 +55,40 @@ const clampFontSize = (size) => {
   return Math.max(MIN_ARABIC_FONT_SIZE, Math.min(MAX_ARABIC_FONT_SIZE, Math.round(numeric)));
 };
 
+const HTML_ENTITY_MAP = Object.freeze({
+  '&quot;': '"',
+  '&apos;': "'",
+  '&#39;': "'",
+  '&#x27;': "'",
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&nbsp;': ' ',
+  '&mdash;': '—',
+  '&ndash;': '–',
+});
+
+const decodeHtmlEntities = (value) =>
+  value
+    .replace(/&(?:quot|apos|amp|lt|gt|nbsp|mdash|ndash|#39|#x27);/gi, (match) => (
+      HTML_ENTITY_MAP[match.toLowerCase()] ?? match
+    ))
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    });
+
 const stripHtml = (value) => {
   if (typeof value !== 'string') return '';
-  return value
-    .replace(/<sup\b[^>]*>.*?<\/sup>/gi, '')
-    .replace(/<[^>]*>/g, '')
+  return decodeHtmlEntities(
+    value
+      .replace(/<sup\b[^>]*>.*?<\/sup>/gi, '')
+      .replace(/<[^>]*>/g, '')
+  )
     .replace(/\s+/g, ' ')
     .trim();
 };
@@ -381,8 +410,16 @@ export default function QuranScreen({ navigation }) {
     loadLocalState();
   }, [loadChapters, loadLocalState]);
 
+  const loadRequestIdRef = useRef(0);
+
+  useEffect(() => () => {
+    loadRequestIdRef.current += 1;
+  }, []);
+
   const loadSurah = useCallback(
     async (chapter, targetAyah = 1) => {
+      const requestId = loadRequestIdRef.current + 1;
+      loadRequestIdRef.current = requestId;
       const safeAyah = Math.max(1, Math.min(Number(targetAyah) || 1, chapter?.verses_count || 1));
       setSelectedChapter(chapter);
       setSelectedAyahNumber(safeAyah);
@@ -397,6 +434,7 @@ export default function QuranScreen({ navigation }) {
           fields: VERSE_FIELDS,
           translations: VERSE_TRANSLATIONS,
         });
+        if (loadRequestIdRef.current !== requestId) return;
         const list = Array.isArray(result) ? result : [];
         setVerses(list);
         if (list.length > 0) {
@@ -406,11 +444,14 @@ export default function QuranScreen({ navigation }) {
           }
         }
       } catch (error) {
+        if (loadRequestIdRef.current !== requestId) return;
         setVersesError(
           error?.message || 'Unable to load this Surah right now. Please check your connection and try again.'
         );
       } finally {
-        setVersesLoading(false);
+        if (loadRequestIdRef.current === requestId) {
+          setVersesLoading(false);
+        }
       }
     },
     [persistLastRead]
@@ -436,9 +477,11 @@ export default function QuranScreen({ navigation }) {
   }, [verses, versesLoading]);
 
   const handleBackToIndex = useCallback(() => {
+    loadRequestIdRef.current += 1;
     setSelectedChapter(null);
     setVerses([]);
     setVersesError(null);
+    setVersesLoading(false);
     setSettingsVisible(false);
   }, []);
 
