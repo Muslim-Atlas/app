@@ -17,7 +17,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useTasbih } from '../context/TasbihContext';
 import TasbihBeadTrack, {
   MATERIAL_PALETTES,
-  MATERIAL_TEXTURES,
+  MATERIAL_SPRITES,
 } from '../components/TasbihBeadTrack';
 import {
   DHIKR_PRESETS,
@@ -284,19 +284,12 @@ export default function TasbihScreen() {
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.materialSwatch,
-                      { borderColor: colors.swatchBorder },
-                    ]}
-                  >
-                    <Image
-                      source={MATERIAL_TEXTURES[item]}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.swatchGlint} />
-                  </View>
+                  <Image
+                    testID={`tasbih-material-sprite-${item}`}
+                    source={MATERIAL_SPRITES[item]}
+                    style={styles.swatchSprite}
+                    resizeMode="contain"
+                  />
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
@@ -606,22 +599,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
-  materialSwatch: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  swatchGlint: {
-    position: 'absolute',
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    top: 2.5,
-    left: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+  swatchSprite: {
+    width: 26,
+    height: 26,
   },
   materialLabel: {
     fontSize: 11,
