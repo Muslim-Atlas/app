@@ -374,11 +374,21 @@ function TasbihBeadTrack({
     cascadeRafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  const animateSpringBack = useCallback(() => {
+  const flushPendingAdvance = useCallback(() => {
     if (cascadeRafRef.current) {
       cancelAnimationFrame(cascadeRafRef.current);
       cascadeRafRef.current = null;
     }
+    if (pendingAdvanceRef.current) {
+      pendingAdvanceRef.current = false;
+      onAdvanceRef.current?.();
+      cascadeValueRef.current = 0;
+      setCascadeProgress(0);
+    }
+  }, []);
+
+  const animateSpringBack = useCallback(() => {
+    flushPendingAdvance();
     const startVal = cascadeValueRef.current;
     if (Math.abs(startVal) < 0.005) {
       cascadeValueRef.current = 0;
@@ -442,6 +452,7 @@ function TasbihBeadTrack({
     onMoveShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (evt) => {
+      flushPendingAdvance();
       const { locationX, locationY } = evt.nativeEvent;
 
       const centerPt = evalQuadBezier(
@@ -522,7 +533,7 @@ function TasbihBeadTrack({
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
     },
-  }), [animateSpringBack, startPhysicsLoop, triggerAdvance]);
+  }), [animateSpringBack, flushPendingAdvance, startPhysicsLoop, triggerAdvance]);
 
   const handleStageLayout = useCallback((event) => {
     const { width: nextW, height: nextH } = event.nativeEvent.layout;
@@ -697,6 +708,7 @@ function TasbihBeadTrack({
   const renderFallbackStrand = () => (
     <View
       testID="tasbih-fallback-strand"
+      pointerEvents="none"
       style={[styles.fallbackStage, isVertical && styles.fallbackStageVertical]}
     >
       <View style={styles.fallbackCord} />
