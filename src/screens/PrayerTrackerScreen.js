@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { MosqueContext } from '../context/MosqueContext';
+import { usePrayerSettings } from '../context/PrayerSettingsContext';
 import { usePrayerTracker } from '../context/PrayerTrackerContext';
 import { calculatePrayerTimes } from '../utils/prayerEngine';
 import {
@@ -122,7 +123,7 @@ const parseTimeToDate = (timeStr, baseDate = new Date()) => {
   return dt;
 };
 
-const getActivePrayerWindow = (times, now = new Date()) => {
+const getActivePrayerWindow = (times, now = new Date(), tomorrowTimes = null) => {
   const ordered = FARD_PRAYERS.map((name) => ({
     name,
     startTime: parseTimeToDate(times[name], now),
@@ -133,9 +134,16 @@ const getActivePrayerWindow = (times, now = new Date()) => {
   for (let i = 0; i < ordered.length; i += 1) {
     const current = ordered[i];
     const next = ordered[i + 1];
-    const endTime = next
-      ? next.startTime
-      : new Date(ordered[0].startTime.getTime() + 24 * 60 * 60 * 1000);
+    let endTime;
+    if (next) {
+      endTime = next.startTime;
+    } else {
+      const tomorrowBase = new Date(now);
+      tomorrowBase.setDate(tomorrowBase.getDate() + 1);
+      endTime =
+        (tomorrowTimes?.Fajr && parseTimeToDate(tomorrowTimes.Fajr, tomorrowBase)) ||
+        new Date(ordered[0].startTime.getTime() + 24 * 60 * 60 * 1000);
+    }
 
     if (now >= current.startTime && now < endTime) {
       return { name: current.name, startTime: current.startTime, endTime };
@@ -145,7 +153,7 @@ const getActivePrayerWindow = (times, now = new Date()) => {
   return null;
 };
 
-const getNextPrayerCountdown = (times, now) => {
+const getNextPrayerCountdown = (times, now, tomorrowTimes = null) => {
   if (!times) return null;
 
   const currentMins = now.getHours() * 60 + now.getMinutes();
@@ -160,7 +168,10 @@ const getNextPrayerCountdown = (times, now) => {
   let next = schedule.find((item) => currentMins < item.mins);
   let isTomorrow = false;
   if (!next) {
-    next = schedule[0];
+    const tomorrowFajrMins = tomorrowTimes?.Fajr
+      ? timeToMinutes(tomorrowTimes.Fajr)
+      : schedule[0].mins;
+    next = { name: 'Fajr', mins: tomorrowFajrMins };
     isTomorrow = true;
   }
 
@@ -215,6 +226,12 @@ export default function PrayerTrackerScreen({
   const { theme } = useTheme();
   const mosqueContext = useContext(MosqueContext);
   const {
+    asrMethod,
+    prayerOffsets,
+    calculationMethod,
+    highLatitudeRule,
+  } = usePrayerSettings() || {};
+  const {
     selectedDate,
     setSelectedDate,
     trackerMode = TRACKER_MODES.NORMAL,
@@ -268,10 +285,26 @@ export default function PrayerTrackerScreen({
     }
   }, [selectedDate, todayKey]);
 
-  const prayerTimes = useMemo(
-    () => calculatePrayerTimes(activeLat, activeLng, now),
-    [activeLat, activeLng, now]
+  const prayerCalcOptions = useMemo(
+    () => ({
+      asrMethod,
+      prayerOffsets,
+      calculationMethod,
+      highLatitudeRule,
+    }),
+    [asrMethod, prayerOffsets, calculationMethod, highLatitudeRule]
   );
+
+  const prayerTimes = useMemo(
+    () => calculatePrayerTimes(activeLat, activeLng, now, prayerCalcOptions),
+    [activeLat, activeLng, now, prayerCalcOptions]
+  );
+
+  const tomorrowPrayerTimes = useMemo(() => {
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return calculatePrayerTimes(activeLat, activeLng, tomorrow, prayerCalcOptions);
+  }, [activeLat, activeLng, now, prayerCalcOptions]);
 
   const prayerWindows = useMemo(
     () => getPrayerWindows(prayerTimes, trackerMode),
@@ -296,13 +329,13 @@ export default function PrayerTrackerScreen({
   const courtyardSource = COURTYARD_IMAGES[courtyardTheme.key][courtyardStage] || COURTYARD_IMAGES.minA[0];
 
   const countdown = useMemo(
-    () => getNextPrayerCountdown(prayerTimes, now),
-    [prayerTimes, now]
+    () => getNextPrayerCountdown(prayerTimes, now, tomorrowPrayerTimes),
+    [prayerTimes, now, tomorrowPrayerTimes]
   );
 
   const activeWindow = useMemo(
-    () => (isToday ? getActivePrayerWindow(prayerTimes, now) : null),
-    [isToday, prayerTimes, now]
+    () => (isToday ? getActivePrayerWindow(prayerTimes, now, tomorrowPrayerTimes) : null),
+    [isToday, prayerTimes, now, tomorrowPrayerTimes]
   );
 
   const urgentPrayer = useMemo(() => {

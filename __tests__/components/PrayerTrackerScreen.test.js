@@ -45,15 +45,29 @@ jest.mock('../../src/context/PrayerTrackerContext', () => ({
   },
 }));
 
-jest.mock('../../src/utils/prayerEngine', () => ({
-  calculatePrayerTimes: () => ({
-    Fajr: '05:12',
+const mockCalculatePrayerTimes = jest.fn((_lat, _lng, dateObj) => {
+  const isTomorrow = dateObj && dateObj.getDate() === 28;
+  return {
+    Fajr: isTomorrow ? '05:20' : '05:12',
     Sunrise: '06:48',
     Dhuhr: '12:04',
     Asr: '14:03',
     Maghrib: '15:49',
     Isha: '17:22',
+  };
+});
+
+jest.mock('../../src/context/PrayerSettingsContext', () => ({
+  usePrayerSettings: () => ({
+    asrMethod: 'hanafi',
+    prayerOffsets: { Fajr: 0, Sunrise: 0, Dhuhr: 10, Asr: 0, Maghrib: 0, Isha: 0 },
+    calculationMethod: 'MuslimWorldLeague',
+    highLatitudeRule: 'MiddleOfTheNight',
   }),
+}));
+
+jest.mock('../../src/utils/prayerEngine', () => ({
+  calculatePrayerTimes: (...args) => mockCalculatePrayerTimes(...args),
 }));
 
 jest.mock('expo-linear-gradient', () => {
@@ -312,5 +326,26 @@ describe('PrayerTrackerScreen', () => {
 
     expect(getByTestId('urgency-banner')).toBeTruthy();
     expect(getByText('Asr ends in 15m')).toBeTruthy();
+  });
+
+  it('passes saved prayer settings to calculatePrayerTimes and uses tomorrow Fajr for overnight countdown', () => {
+    // 23:00 is after Isha (17:22); tomorrow (Dec 28) Fajr is 05:20 -> 06h 20m remaining (not 06h 12m)
+    const now = new Date(2026, 11, 27, 23, 0, 0);
+    const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
+
+    expect(mockCalculatePrayerTimes).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.any(Number),
+      now,
+      expect.objectContaining({
+        asrMethod: 'hanafi',
+        prayerOffsets: expect.objectContaining({ Dhuhr: 10 }),
+        calculationMethod: 'MuslimWorldLeague',
+      })
+    );
+    expect(getByTestId('tracker-countdown-next-prayer').props.children).toBe('Fajr');
+    const pill = getByTestId('tracker-countdown-pill');
+    expect(within(pill).getByText('06')).toBeTruthy();
+    expect(within(pill).getByText('20')).toBeTruthy();
   });
 });
