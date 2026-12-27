@@ -25,6 +25,7 @@ export default function SupportSection() {
       }
     } catch (error) {
       console.error(error);
+      Alert.alert('Unable to open URL', 'Could not open the browser link.');
     }
   };
 

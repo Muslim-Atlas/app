@@ -22,6 +22,7 @@ function ProfileRow({ icon, iconColor, title, subtitle, destructive, onPress, sh
       <TouchableOpacity
         style={styles.rowTouch}
         onPress={onPress}
+        accessibilityRole={onPress ? 'button' : undefined}
         activeOpacity={0.6}
       >
         <View style={styles.rowInner}>

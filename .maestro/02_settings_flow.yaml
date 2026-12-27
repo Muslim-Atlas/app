@@ -2,7 +2,8 @@ appId: com.anonymous.MosqueMap
 ---
 - launchApp
 
-# Navigate to Settings tab
+# Navigate to Settings through Profile
+- tapOn: "Profile"
 - tapOn: "Settings"
 
 # Verify Prayer Times Calculation section
