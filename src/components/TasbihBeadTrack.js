@@ -3,6 +3,7 @@ import {
   Dimensions,
   Image,
   PanResponder,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -389,8 +390,17 @@ export default function TasbihBeadTrack({
           slideValueRef.current = 0;
         }
       } else if (touchModeRef.current === 'string') {
+        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
+        const perpDelta = isVerticalRef.current ? gestureState.dx : gestureState.dy;
+        const velocity = isVerticalRef.current ? gestureState.vy : gestureState.vx;
         physicsRef.current?.release();
         startPhysicsLoop();
+        if (
+          (Math.abs(delta) >= SWIPE_THRESHOLD * 1.5 || Math.abs(velocity) >= 0.45) &&
+          Math.abs(delta) > Math.abs(perpDelta)
+        ) {
+          triggerAdvance(delta >= 0 ? 1 : -1);
+        }
       }
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;
@@ -685,7 +695,7 @@ export default function TasbihBeadTrack({
       ]}
       {...panResponder.panHandlers}
     >
-      <View
+      <Pressable
         testID="tasbih-bead-swipe-area"
         accessibilityRole="button"
         accessibilityLabel={
@@ -727,7 +737,7 @@ export default function TasbihBeadTrack({
             {count}
           </Text>
         </View>
-      </View>
+      </Pressable>
 
       <Text
         testID="tasbih-swipe-hint"
