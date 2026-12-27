@@ -18,6 +18,10 @@ import {
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 const MAX_RESULT_COUNT = 20;
+const REFRESH_COOLDOWN_MS = 30000;
+const LOCATION_WATCH_DISTANCE_METERS = 200;
+const LOCATION_WATCH_TIME_MS = 15000;
+const getGridCellKey = (lat, lng) => `${Number(lat).toFixed(2)},${Number(lng).toFixed(2)}`;
 const PLACES_FIELD_MASK =
   'places.id,places.displayName,places.location,places.formattedAddress,places.types,places.primaryType,places.primaryTypeDisplayName,places.photos,places.regularOpeningHours,places.rating,places.userRatingCount';
 
@@ -44,6 +48,29 @@ export const MosqueProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [firebaseData, setFirebaseData] = useState({});
   const discoveryRequestRef = useRef({ mosque: 0, food: 0 });
+  const lastDiscoveryRef = useRef({
+    mosque: { cell: null, timestamp: 0 },
+    food: { cell: null, timestamp: 0 },
+  });
+  const refreshGenerationRef = useRef(0);
+  const searchOriginRef = useRef(searchOrigin);
+  const mosquesRef = useRef(mosques);
+  const halalFoodRef = useRef(halalFood);
+  const lastRefreshTimestamp = useRef(0);
+  const watcherSubRef = useRef(null);
+  const isStartingWatcherRef = useRef(false);
+
+  useEffect(() => {
+    searchOriginRef.current = searchOrigin;
+  }, [searchOrigin]);
+
+  useEffect(() => {
+    mosquesRef.current = mosques;
+  }, [mosques]);
+
+  useEffect(() => {
+    halalFoodRef.current = halalFood;
+  }, [halalFood]);
 
   const saveDataToCache = useCallback(async (mosquesData, halalFoodData, locData) => {
     try {
@@ -292,12 +319,15 @@ export const MosqueProvider = ({ children }) => {
         radius: resolvedRadius,
       });
 
-      if (requestId === discoveryRequestRef.current.mosque) setMosques((prev) => {
-        if (prev.length !== 1) return displayPlaces;
-        const byId = new Map(displayPlaces.map((place) => [place.id, place]));
-        prev.forEach((place) => { if (!byId.has(place.id)) byId.set(place.id, place); });
-        return [...byId.values()];
-      });
+      if (requestId === discoveryRequestRef.current.mosque) {
+        lastDiscoveryRef.current.mosque = { cell: getGridCellKey(safeLat, safeLng), timestamp: Date.now() };
+        setMosques((prev) => {
+          if (prev.length !== 1) return displayPlaces;
+          const byId = new Map(displayPlaces.map((place) => [place.id, place]));
+          prev.forEach((place) => { if (!byId.has(place.id)) byId.set(place.id, place); });
+          return [...byId.values()];
+        });
+      }
       if (!searchOrigin && requestId === discoveryRequestRef.current.mosque) {
         saveDataToCache(displayPlaces, halalFood, targetRefLocation);
       }
@@ -482,10 +512,13 @@ export const MosqueProvider = ({ children }) => {
         radius: resolvedRadius,
       });
 
-      if (requestId === discoveryRequestRef.current.food) setHalalFood((prev) =>
-        prev.length === displayPlaces.length && prev.every((place, index) => place.id === displayPlaces[index]?.id)
-          ? prev : displayPlaces
-      );
+      if (requestId === discoveryRequestRef.current.food) {
+        lastDiscoveryRef.current.food = { cell: getGridCellKey(safeLat, safeLng), timestamp: Date.now() };
+        setHalalFood((prev) =>
+          prev.length === displayPlaces.length && prev.every((place, index) => place.id === displayPlaces[index]?.id)
+            ? prev : displayPlaces
+        );
+      }
       if (!searchOrigin && requestId === discoveryRequestRef.current.food) {
         AsyncStorage.setItem('@cached_halalfood', JSON.stringify(displayPlaces)).catch(console.warn);
       }
@@ -684,23 +717,6 @@ export const MosqueProvider = ({ children }) => {
     }
   }, []);
 
-  const forceRefreshData = useCallback(async () => {
-    const origin = searchOrigin || userLocation;
-    if (!origin) return;
-    setIsRefreshing(true);
-
-    try {
-      await Promise.all([
-        searchArea(origin.coords.latitude, origin.coords.longitude, MAX_DISCOVERY_RADIUS_METERS, origin, MAX_RESULT_COUNT, true),
-        searchHalalFood(origin.coords.latitude, origin.coords.longitude, origin, MAX_RESULT_COUNT, true),
-      ]);
-    } catch (e) {
-      console.error('Force Refresh Error:', e);
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, [searchOrigin, userLocation, searchArea, searchHalalFood]);
-
   // ── Re-check location when app comes to foreground or opens ───────────────────
   const lastKnownCoords = useRef(null);
   const isInitialized = useRef(false);
@@ -740,23 +756,47 @@ export const MosqueProvider = ({ children }) => {
     }
   }, []);
 
-  const refreshUserLocation = useCallback(async () => {
+  const refreshUserLocation = useCallback(async (options = {}) => {
+    const {
+      respectCache = true,
+      locationOverride = null,
+      skipCooldown = false,
+    } = options;
+
     try {
-      const { status } = await Location.getForegroundPermissionsAsync();
-      if (status !== 'granted') return;
+      const isManual = !locationOverride && !skipCooldown;
+      const now = Date.now();
+      if (isManual && lastRefreshTimestamp.current > 0 && now - lastRefreshTimestamp.current < REFRESH_COOLDOWN_MS) {
+        return { skipped: true, reason: 'cooldown' };
+      }
 
-      const loc = await Promise.race([
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
-        new Promise(resolve => setTimeout(() => resolve(null), 8000)),
-      ]);
+      const myGeneration = ++refreshGenerationRef.current;
 
-      if (!loc) return;
+      let loc = locationOverride;
+      if (!loc) {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') return null;
+
+        loc = await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
+          new Promise(resolve => setTimeout(() => resolve(null), 8000)),
+        ]);
+      }
+
+      if (myGeneration !== refreshGenerationRef.current) return null;
+      if (!loc?.coords) return null;
+      if (isManual) {
+        lastRefreshTimestamp.current = Date.now();
+      }
 
       const newLat = loc.coords.latitude;
       const newLng = loc.coords.longitude;
 
       const prev = lastKnownCoords.current;
-      const movedDistance = prev ? haversineDistance(prev.lat, prev.lng, newLat, newLng) : 999999;
+      const movedDistance = prev ? haversineDistance(prev.lat, prev.lng, newLat, newLng) : Infinity;
+      const prevCell = prev ? getGridCellKey(prev.lat, prev.lng) : null;
+      const newCell = getGridCellKey(newLat, newLng);
+      const isNewGridCell = prevCell !== null && prevCell !== newCell;
       lastKnownCoords.current = { lat: newLat, lng: newLng };
 
       setUserLocation(loc);
@@ -768,40 +808,195 @@ export const MosqueProvider = ({ children }) => {
         lastFetchTime: Date.now(),
       }));
 
-      // If user moved significantly (>200m), update geocoded name and handle cache/places
+      // If user moved significantly (>200m) or no previous coordinate, update geocoded name
       if (movedDistance > 200) {
         await reverseGeocodeCoords(newLat, newLng);
+      }
 
-        // If user moved more than 2km (e.g. traveled to another district/city)
-        if (movedDistance >= 2000) {
-          console.log(`[Location] Traveled >2km (${Math.round(movedDistance)}m) — resetting places cache for new area`);
-          setMosques([]);
-          setHalalFood([]);
-          await AsyncStorage.removeItem('@cached_mosques');
-          await AsyncStorage.removeItem('@cached_halalfood');
+      if (myGeneration !== refreshGenerationRef.current) return null;
+
+      // Grid-gated, cache-aware places handling
+      if (searchOriginRef.current === null) {
+        const [cachedMosques, cachedFood] = respectCache
+          ? await Promise.all([
+              readDiscoveryCache(newLat, newLng, 'mosque'),
+              readDiscoveryCache(newLat, newLng, 'food'),
+            ])
+          : [null, null];
+
+        // Recheck after async cache reads: reject superseded refreshes or explicit search origins
+        if (myGeneration !== refreshGenerationRef.current) return null;
+        if (searchOriginRef.current !== null) {
+          updateAppWidgets().catch(console.warn);
+          return loc;
+        }
+
+        const nowMs = Date.now();
+        const mosqueDiscoveryFresh =
+          lastDiscoveryRef.current.mosque.cell === newCell &&
+          nowMs - lastDiscoveryRef.current.mosque.timestamp < DISCOVERY_CACHE_TTL_MS &&
+          mosquesRef.current.length > 0;
+        const foodDiscoveryFresh =
+          lastDiscoveryRef.current.food.cell === newCell &&
+          nowMs - lastDiscoveryRef.current.food.timestamp < DISCOVERY_CACHE_TTL_MS &&
+          halalFoodRef.current.length > 0;
+
+        const filterResorted = (places) =>
+          filterByTownRadius(resortCachedItems(places, newLat, newLng), undefined, { lat: newLat, lng: newLng }).places;
+
+        const shouldClear = !respectCache;
+        const pendingSearches = [];
+
+        if (respectCache && cachedMosques) {
+          if (isNewGridCell || movedDistance > 200 || mosquesRef.current.length === 0 || !mosqueDiscoveryFresh) {
+            setMosques(filterResorted(cachedMosques.places));
+            lastDiscoveryRef.current.mosque = { cell: newCell, timestamp: cachedMosques.timestamp || Date.now() };
+          }
+        } else if (respectCache && mosqueDiscoveryFresh) {
+          if (movedDistance > 200) {
+            setMosques(prevItems => resortCachedItems(prevItems, newLat, newLng));
+          }
         } else {
-          // Re-sort existing cached items by new coordinate without API call
-          setMosques(prev => resortCachedItems(prev, newLat, newLng));
-          setHalalFood(prev => resortCachedItems(prev, newLat, newLng));
+          pendingSearches.push(
+            searchArea(newLat, newLng, MAX_DISCOVERY_RADIUS_METERS, loc, MAX_RESULT_COUNT, shouldClear)
+          );
+        }
+
+        if (respectCache && cachedFood) {
+          if (isNewGridCell || movedDistance > 200 || halalFoodRef.current.length === 0 || !foodDiscoveryFresh) {
+            setHalalFood(filterResorted(cachedFood.places));
+            lastDiscoveryRef.current.food = { cell: newCell, timestamp: cachedFood.timestamp || Date.now() };
+          }
+        } else if (respectCache && foodDiscoveryFresh) {
+          if (movedDistance > 200) {
+            setHalalFood(prevItems => resortCachedItems(prevItems, newLat, newLng));
+          }
+        } else {
+          pendingSearches.push(
+            searchHalalFood(newLat, newLng, loc, MAX_RESULT_COUNT, shouldClear)
+          );
+        }
+
+        if (pendingSearches.length > 0) {
+          await Promise.all(pendingSearches);
         }
       }
 
       // Always update widgets so prayer times & status are exact for the new coordinate
       updateAppWidgets().catch(console.warn);
+      return loc;
     } catch (err) {
       console.warn('refreshUserLocation error:', err);
+      return null;
     }
-  }, [reverseGeocodeCoords]);
+  }, [reverseGeocodeCoords, readDiscoveryCache, searchArea, searchHalalFood]);
 
-  // Listen for app coming to foreground
+  const forceRefreshData = useCallback(async () => {
+    setIsRefreshing(true);
+
+    try {
+      if (searchOriginRef.current) {
+        const origin = searchOriginRef.current;
+        await Promise.all([
+          searchArea(origin.coords.latitude, origin.coords.longitude, MAX_DISCOVERY_RADIUS_METERS, origin, MAX_RESULT_COUNT, false),
+          searchHalalFood(origin.coords.latitude, origin.coords.longitude, origin, MAX_RESULT_COUNT, false),
+        ]);
+      } else {
+        await refreshUserLocation({ respectCache: true });
+      }
+    } catch (e) {
+      console.error('Force Refresh Error:', e);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refreshUserLocation, searchArea, searchHalalFood]);
+
+  const refreshUserLocationRef = useRef(null);
+
   useEffect(() => {
+    refreshUserLocationRef.current = refreshUserLocation;
+  }, [refreshUserLocation]);
+
+  // Foreground-only throttled location watcher + AppState pause/resume
+  useEffect(() => {
+    let isMounted = true;
+    let watcherGeneration = 0;
+
+    const stopWatcher = () => {
+      watcherGeneration += 1;
+      isStartingWatcherRef.current = false;
+      if (watcherSubRef.current) {
+        watcherSubRef.current.remove();
+        watcherSubRef.current = null;
+      }
+    };
+
+    const startWatcher = async () => {
+      if (
+        watcherSubRef.current ||
+        isStartingWatcherRef.current ||
+        typeof Location.watchPositionAsync !== 'function'
+      ) {
+        return;
+      }
+      isStartingWatcherRef.current = true;
+      const generation = ++watcherGeneration;
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted' || !isMounted || generation !== watcherGeneration) return;
+        const sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy?.Balanced,
+            distanceInterval: LOCATION_WATCH_DISTANCE_METERS,
+            timeInterval: LOCATION_WATCH_TIME_MS,
+          },
+          (loc) => {
+            if (isMounted && isInitialized.current && refreshUserLocationRef.current) {
+              refreshUserLocationRef.current({ respectCache: true, locationOverride: loc, skipCooldown: true });
+            }
+          }
+        );
+        if (
+          !isMounted ||
+          generation !== watcherGeneration ||
+          watcherSubRef.current ||
+          AppState.currentState === 'background' ||
+          AppState.currentState === 'inactive'
+        ) {
+          sub?.remove?.();
+        } else {
+          watcherSubRef.current = sub;
+        }
+      } catch (err) {
+        console.warn('Location watcher start error:', err);
+      } finally {
+        if (generation === watcherGeneration) {
+          isStartingWatcherRef.current = false;
+        }
+      }
+    };
+
+    if (AppState.currentState !== 'background' && AppState.currentState !== 'inactive') {
+      startWatcher();
+    }
+
     const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active' && isInitialized.current) {
-        refreshUserLocation();
+      if (nextState === 'active') {
+        startWatcher();
+        if (isInitialized.current && refreshUserLocationRef.current) {
+          refreshUserLocationRef.current({ respectCache: true, skipCooldown: true });
+        }
+      } else if (nextState === 'background' || nextState === 'inactive') {
+        stopWatcher();
       }
     });
-    return () => subscription.remove();
-  }, [refreshUserLocation]);
+
+    return () => {
+      isMounted = false;
+      stopWatcher();
+      subscription.remove();
+    };
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -904,9 +1099,15 @@ export const MosqueProvider = ({ children }) => {
             if (cached.halalFood?.length) setHalalFood(cached.halalFood);
           }
 
-          // If user moved significantly (>2km) or cache is older than 30 days, clear old places
-          if (displacement >= 2000 || cacheAgeHours >= 720) {
-            console.log(`[Boot] Displacement ${Math.round(displacement)}m >= 2km or cache expired — places will refresh for new location`);
+          // If user entered a different quantized grid cell (~1.1 km) or cache is older than 30 days, clear stale display list
+          const isDifferentGridCell =
+            loc &&
+            cached.location &&
+            getGridCellKey(loc.coords.latitude, loc.coords.longitude) !==
+              getGridCellKey(cached.location.latitude, cached.location.longitude);
+
+          if (isDifferentGridCell || cacheAgeHours >= 720) {
+            console.log('[Boot] Grid cell changed or cache expired — places will refresh for new location');
             setMosques([]);
             setHalalFood([]);
           }
@@ -958,7 +1159,7 @@ export const MosqueProvider = ({ children }) => {
     isLocationLoading,
     isPlacesLoading,
     isRefreshing, error, 
-    searchArea, forceRefreshData,
+    searchArea, forceRefreshData, refreshUserLocation,
     fetchSingleMosque, geocodePlace,
     fetchMosqueDeepData, fetchPlaceDeepData, appendParkingToCache,
     fetchPlaceFromFirebase, getCrowdsourcedData,
@@ -967,7 +1168,7 @@ export const MosqueProvider = ({ children }) => {
     userLocation, userLocationName, searchOrigin, setSearchOrigin, searchLocationName, searchLocationType,
     mosques, halalFood, isLocationLoading, isPlacesLoading,
     isRefreshing, error, firebaseData,
-    searchArea, forceRefreshData,
+    searchArea, forceRefreshData, refreshUserLocation,
     fetchSingleMosque, geocodePlace,
     fetchMosqueDeepData, fetchPlaceDeepData, appendParkingToCache,
     fetchPlaceFromFirebase, getCrowdsourcedData,
