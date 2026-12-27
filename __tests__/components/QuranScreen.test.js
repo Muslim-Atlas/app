@@ -141,13 +141,13 @@ describe('QuranScreen (MA-39)', () => {
   });
 
   it('renders Stitch index header, Continue Reading hero with progress ring, segmented tabs, and Surah cards', async () => {
-    const { getByText, getByTestId, findByTestId } = renderQuran('light');
+    const { getByText, getByTestId, queryByTestId, findByTestId } = renderQuran('light');
 
     expect(await findByTestId('surah-row-1', {}, { timeout: 5000 })).toBeTruthy();
 
     expect(getByText('Al-Quran')).toBeTruthy();
     expect(getByText('Study Companion')).toBeTruthy();
-    expect(getByTestId('quran-reciter-pill')).toBeTruthy();
+    expect(queryByTestId('quran-reciter-pill')).toBeNull();
     expect(getByTestId('quran-continue-card')).toBeTruthy();
     expect(getByTestId('quran-progress-ring')).toBeTruthy();
     expect(getByTestId('quran-tab-surah')).toBeTruthy();
@@ -212,7 +212,7 @@ describe('QuranScreen (MA-39)', () => {
       expect(getByText('Bismillahi arrahmani arraheem')).toBeTruthy();
       expect(getByTestId('quran-settings-button')).toBeTruthy();
       expect(getByTestId('quran-script-toggle')).toBeTruthy();
-      expect(getByTestId('quran-listen-button')).toBeTruthy();
+      expect(queryByTestId('quran-listen-button')).toBeNull();
       expect(mockNavigation.setOptions).toHaveBeenCalledWith({ tabBarStyle: { display: 'none' } });
     });
 

@@ -14,7 +14,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import LiquidGlassSurface from '../components/LiquidGlassSurface';
 import {
@@ -276,11 +276,9 @@ export default function QuranScreen({ navigation }) {
   const [versesError, setVersesError] = useState(null);
 
   const [settingsVisible, setSettingsVisible] = useState(false);
-  const [audioNotice, setAudioNotice] = useState(null);
 
   const versesListRef = useRef(null);
   const pendingScrollAyahRef = useRef(null);
-  const audioNoticeTimerRef = useRef(null);
 
   // Hide the bottom floating tab bar while inside the Reader view so the
   // floating Liquid Glass reader bar sits cleanly at the bottom (1:1 Stitch).
@@ -292,16 +290,6 @@ export default function QuranScreen({ navigation }) {
       navigation?.setOptions?.({ tabBarStyle: undefined });
     };
   }, [navigation, selectedChapter]);
-
-  useEffect(() => () => {
-    if (audioNoticeTimerRef.current) clearTimeout(audioNoticeTimerRef.current);
-  }, []);
-
-  const showAudioBanner = useCallback((message) => {
-    setAudioNotice(message);
-    if (audioNoticeTimerRef.current) clearTimeout(audioNoticeTimerRef.current);
-    audioNoticeTimerRef.current = setTimeout(() => setAudioNotice(null), 3200);
-  }, []);
 
   const loadChapters = useCallback(async () => {
     setChaptersLoading(true);
@@ -402,7 +390,6 @@ export default function QuranScreen({ navigation }) {
       setVerses([]);
       setVersesLoading(true);
       setVersesError(null);
-      setAudioNotice(null);
       persistLastRead(chapter, safeAyah);
 
       try {
@@ -453,7 +440,6 @@ export default function QuranScreen({ navigation }) {
     setVerses([]);
     setVersesError(null);
     setSettingsVisible(false);
-    setAudioNotice(null);
   }, []);
 
   const handleSelectVerse = useCallback(
@@ -938,24 +924,6 @@ export default function QuranScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {audioNotice ? (
-          <View
-            testID="quran-audio-notice"
-            style={[
-              styles.audioNoticeBanner,
-              {
-                backgroundColor: palette.sageSurface,
-                borderColor: palette.sageBorder,
-              },
-            ]}
-          >
-            <MaterialIcons name="graphic-eq" size={16} color={palette.primary} />
-            <Text style={[styles.audioNoticeText, { color: palette.onSageSurface }]}>
-              {audioNotice}
-            </Text>
-          </View>
-        ) : null}
-
         {versesLoading ? (
           <View style={styles.centerState} testID="quran-verses-loading">
             <ActivityIndicator size="large" color={palette.primary} />
@@ -1087,26 +1055,6 @@ export default function QuranScreen({ navigation }) {
                   size={15}
                   color={isDark ? palette.primary : palette.onSageSurface}
                 />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                testID="quran-listen-button"
-                accessibilityLabel="Listen to Surah Recitation"
-                onPress={() =>
-                  showAudioBanner(
-                    `Recitation playback for ${englishName} is coming in Phase 2`
-                  )
-                }
-                style={[
-                  styles.toolbarListenPill,
-                  { backgroundColor: palette.primary },
-                ]}
-                activeOpacity={0.82}
-              >
-                <Ionicons name="play" size={14} color={palette.onPrimary} />
-                <Text style={[styles.toolbarListenText, { color: palette.onPrimary }]}>
-                  Listen
-                </Text>
               </TouchableOpacity>
             </View>
           </LiquidGlassSurface>
@@ -1464,46 +1412,7 @@ export default function QuranScreen({ navigation }) {
                   Study Companion
                 </Text>
               </View>
-
-              <TouchableOpacity
-                testID="quran-reciter-pill"
-                accessibilityLabel="Open Recitation Player"
-                onPress={() =>
-                  showAudioBanner('Reciter audio (Mishary Rashid Alafasy) arrives in Phase 2')
-                }
-                activeOpacity={0.78}
-                style={[
-                  styles.reciterPill,
-                  {
-                    backgroundColor: palette.sageSurface,
-                    borderColor: palette.sageBorder,
-                  },
-                ]}
-              >
-                <MaterialIcons name="graphic-eq" size={16} color={palette.primary} />
-                <Text style={[styles.reciterPillText, { color: palette.onSageSurface }]}>
-                  Reciter
-                </Text>
-              </TouchableOpacity>
             </View>
-
-            {audioNotice ? (
-              <View
-                testID="quran-audio-notice"
-                style={[
-                  styles.audioNoticeBannerInline,
-                  {
-                    backgroundColor: palette.sageSurface,
-                    borderColor: palette.sageBorder,
-                  },
-                ]}
-              >
-                <MaterialIcons name="graphic-eq" size={16} color={palette.primary} />
-                <Text style={[styles.audioNoticeText, { color: palette.onSageSurface }]}>
-                  {audioNotice}
-                </Text>
-              </View>
-            ) : null}
 
             {/* Continue Reading Hero Card */}
             {continueChapter ? (
@@ -2041,16 +1950,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   readerToolbarGlass: {
-    width: '100%',
-    maxWidth: 380,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
   readerToolbarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 12,
   },
   toolbarAaButton: {
     paddingHorizontal: 14,
