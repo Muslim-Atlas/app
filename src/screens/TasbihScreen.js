@@ -223,7 +223,18 @@ export default function TasbihScreen() {
 
       <View style={styles.screenContainer} pointerEvents="box-none">
         {/* Top Editorial Header & Orientation Controls */}
-        <View style={styles.topOverlay} pointerEvents="box-none">
+        <View
+          style={[
+            styles.topOverlay,
+            isVertical && {
+              backgroundColor: colors.surface,
+              paddingBottom: 14,
+              borderBottomLeftRadius: 24,
+              borderBottomRightRadius: 24,
+            },
+          ]}
+          pointerEvents="box-none"
+        >
           <View style={styles.header} pointerEvents="box-none">
             <View style={styles.headerTitleCol} pointerEvents="none">
               <Text style={[styles.title, { color: colors.ink }]}>Tasbih</Text>

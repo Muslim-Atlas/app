@@ -202,12 +202,12 @@ function getCurveEndpoints(width, height, isVertical) {
       p2: { x: midX - 26, y: height + 48 },
     };
   }
-  const endY = height * 0.72;
-  const ctrlY = height * 0.14;
+  const centerY = height * 0.54;
+  const arcRise = 68;
   return {
-    p0: { x: -48, y: endY },
-    p1: { x: width / 2, y: ctrlY },
-    p2: { x: width + 48, y: endY },
+    p0: { x: -48, y: centerY + arcRise },
+    p1: { x: width / 2, y: centerY - arcRise },
+    p2: { x: width + 48, y: centerY + arcRise },
   };
 }
 
@@ -648,17 +648,9 @@ function TasbihBeadTrack({
           animateSpringBack();
         }
       } else if (touchModeRef.current === 'string') {
-        const delta = isVerticalRef.current ? gestureState.dy : gestureState.dx;
-        const perpDelta = isVerticalRef.current ? gestureState.dx : gestureState.dy;
-        const velocity = isVerticalRef.current ? gestureState.vy : gestureState.vx;
+        // Physics-only pulls on the outer strand/beads must NEVER count
         physicsRef.current?.release();
         startPhysicsLoop();
-        if (
-          (Math.abs(delta) >= SWIPE_THRESHOLD * 1.5 || Math.abs(velocity) >= SWIPE_VELOCITY_THRESHOLD) &&
-          Math.abs(delta) > Math.abs(perpDelta)
-        ) {
-          triggerAdvance(delta >= 0 ? 1 : -1);
-        }
       }
       touchModeRef.current = 'none';
       grabbedNodeRef.current = -1;

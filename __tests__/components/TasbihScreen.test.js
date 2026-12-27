@@ -48,7 +48,7 @@ const renderScreen = () =>
  * Simulate a PanResponder gesture on the tasbih bead arc.
  * Center bead in horizontal mode defaults around (195, 108).
  */
-function simulateGesture(arc, { startX = 195, startY = 108, dx = 0, dy = 0, durationMs = 120 } = {}) {
+function simulateGesture(arc, { startX = 375, startY = 134, dx = 0, dy = 0, durationMs = 120 } = {}) {
   const t0 = 1000;
   const t1 = t0 + durationMs;
   const endX = startX + dx;
