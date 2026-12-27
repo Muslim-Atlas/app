@@ -9,11 +9,13 @@ import {
   getCourtyardThemeForDate,
   getDotPositionRatio,
   getFiveDayWindow,
+  getPrayerWindows,
   getSunnahMetaForPrayer,
   getTimingZoneFromTime,
   getUrgentPrayer,
   hasPrayerSunnah,
   isPrayerInFuture,
+  minutesToTime,
   PRAYER_STATUSES,
   PRAYER_TRACKER_MODE_KEY,
   PRAYER_TRACKER_STORAGE_KEY,
@@ -254,6 +256,9 @@ describe('PrayerTrackerContext', () => {
     });
     expect(result.current.getDayLog(activeDate).fard.Asr).toBe('on_time');
     expect(result.current.getDayLog(activeDate).fardLoggedTime.Asr).toBe('14:15');
+    const storedLogs = JSON.parse(await AsyncStorage.getItem(PRAYER_TRACKER_STORAGE_KEY));
+    expect(storedLogs[activeDate].fard.Asr).toBe('on_time');
+    expect(storedLogs[activeDate].fardLoggedTime.Asr).toBe('14:15');
 
     await act(async () => {
       await result.current.setTrackerMode(TRACKER_MODES.TRAVEL);
@@ -267,6 +272,89 @@ describe('PrayerTrackerContext', () => {
     expect(result.current.trackerMode).toBe(TRACKER_MODES.EXCUSED);
     expect(result.current.getDayLog(activeDate).fard.Fajr).toBe(PRAYER_STATUSES.EXCUSED_TRAVEL);
     expect(result.current.getDayLog(activeDate).fard.Isha).toBe(PRAYER_STATUSES.EXCUSED_TRAVEL);
+  });
+
+  it('loads prayer logs independently when tracker mode read rejects', async () => {
+    const savedLogs = JSON.stringify({ '2027-02-01': completeDay('2027-02-01') });
+    const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key) => {
+      if (key === PRAYER_TRACKER_STORAGE_KEY) return savedLogs;
+      if (key === PRAYER_TRACKER_MODE_KEY) throw new Error('mode storage failure');
+      return null;
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const { result } = renderHook(() => usePrayerTracker(), { wrapper: PrayerTrackerProvider });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(result.current.getStreak('2027-02-01')).toBe(1);
+    expect(result.current.trackerMode).toBe(TRACKER_MODES.NORMAL);
+
+    getItemSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('preserves local mode change if hydration resolves later and reverts on save error', async () => {
+    let resolveModeRead;
+    const getItemSpy = jest.spyOn(AsyncStorage, 'getItem').mockImplementation((key) => {
+      if (key === PRAYER_TRACKER_MODE_KEY) {
+        return new Promise((res) => {
+          resolveModeRead = res;
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => usePrayerTracker(), { wrapper: PrayerTrackerProvider });
+    await act(async () => {
+      await result.current.setTrackerMode(TRACKER_MODES.TRAVEL);
+    });
+    await act(async () => {
+      resolveModeRead(TRACKER_MODES.NORMAL);
+    });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(result.current.trackerMode).toBe(TRACKER_MODES.TRAVEL);
+
+    getItemSpy.mockRestore();
+
+    const setItemSpy = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await expect(
+      act(async () => {
+        await result.current.setTrackerMode(TRACKER_MODES.EXCUSED);
+      })
+    ).rejects.toThrow('disk full');
+    expect(result.current.trackerMode).toBe(TRACKER_MODES.TRAVEL);
+
+    setItemSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('supports overnight Isha windows after midnight and Travel combined Jam windows', () => {
+    const times = {
+      Fajr: '05:12',
+      Sunrise: '06:48',
+      Dhuhr: '12:04',
+      Asr: '14:03',
+      Maghrib: '15:49',
+      Isha: '17:22',
+    };
+    const normalWin = getPrayerWindows(times, TRACKER_MODES.NORMAL);
+    expect(normalWin.Isha).toEqual({ start: '17:22', end: '05:12' });
+    expect(getTimingZoneFromTime('00:30', normalWin.Isha.start, normalWin.Isha.end)).toBe(TIMING_ZONES.MID);
+    const ratioAfterMidnight = getDotPositionRatio(
+      PRAYER_STATUSES.ON_TIME,
+      TIMING_ZONES.MID,
+      '00:30',
+      normalWin.Isha
+    );
+    expect(ratioAfterMidnight).toBeGreaterThan(0.45);
+    expect(minutesToTime(1470)).toBe('00:30');
+
+    const travelWin = getPrayerWindows(times, TRACKER_MODES.TRAVEL);
+    expect(travelWin.Asr).toEqual({ start: '12:04', end: '15:49' });
+    expect(travelWin.Isha).toEqual({ start: '15:49', end: '05:12' });
+    const at1248 = new Date(2026, 11, 27, 12, 48, 0);
+    expect(isPrayerInFuture('Asr', '2026-12-27', '2026-12-27', times, at1248, TRACKER_MODES.NORMAL)).toBe(true);
+    expect(isPrayerInFuture('Asr', '2026-12-27', '2026-12-27', times, at1248, TRACKER_MODES.TRAVEL)).toBe(false);
   });
 
   it('persists the one-tap Fard toggle for the selected date', async () => {

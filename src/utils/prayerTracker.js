@@ -339,13 +339,29 @@ export const timeToMinutes = (timeString) => {
 };
 
 export const minutesToTime = (totalMins) => {
-  const clamped = Math.max(0, Math.min(1439, Math.round(totalMins)));
-  const h = String(Math.floor(clamped / 60)).padStart(2, '0');
-  const m = String(clamped % 60).padStart(2, '0');
+  const normalized = ((Math.round(totalMins) % 1440) + 1440) % 1440;
+  const h = String(Math.floor(normalized / 60)).padStart(2, '0');
+  const m = String(normalized % 60).padStart(2, '0');
   return `${h}:${m}`;
 };
 
-export const getPrayerWindows = (times) => {
+export const resolveWindowBounds = (startStr, endStr) => {
+  const startM = timeToMinutes(startStr);
+  const rawEndM = timeToMinutes(endStr);
+  const isOvernight = rawEndM <= startM;
+  const endM = isOvernight ? rawEndM + 1440 : Math.max(startM + 1, rawEndM);
+  return { startM, endM, isOvernight };
+};
+
+export const normalizeMinutesInWindow = (timeStr, startM, endM) => {
+  let tM = timeToMinutes(timeStr);
+  if (endM > 1440 && tM < startM && tM + 1440 <= endM) {
+    tM += 1440;
+  }
+  return Math.max(startM, Math.min(endM, tM));
+};
+
+export const getPrayerWindows = (times, trackerMode = TRACKER_MODES.NORMAL) => {
   const fajr = times?.Fajr || '05:12';
   const sunrise = times?.Sunrise || '06:48';
   const dhuhr = times?.Dhuhr || '12:04';
@@ -353,20 +369,29 @@ export const getPrayerWindows = (times) => {
   const maghrib = times?.Maghrib || '15:49';
   const isha = times?.Isha || '17:22';
 
+  if (trackerMode === TRACKER_MODES.TRAVEL) {
+    return {
+      Fajr: { start: fajr, end: sunrise },
+      Dhuhr: { start: dhuhr, end: maghrib },
+      Asr: { start: dhuhr, end: maghrib },
+      Maghrib: { start: maghrib, end: fajr },
+      Isha: { start: maghrib, end: fajr },
+    };
+  }
+
   return {
     Fajr: { start: fajr, end: sunrise },
     Dhuhr: { start: dhuhr, end: asr },
     Asr: { start: asr, end: maghrib },
     Maghrib: { start: maghrib, end: isha },
-    Isha: { start: isha, end: '23:59' },
+    Isha: { start: isha, end: fajr },
   };
 };
 
 export const getTimingZoneFromTime = (timeStr, startStr, endStr) => {
   if (!timeStr) return TIMING_ZONES.MID;
-  const startM = timeToMinutes(startStr);
-  const endM = Math.max(startM + 1, timeToMinutes(endStr));
-  const currentM = Math.max(startM, Math.min(endM, timeToMinutes(timeStr)));
+  const { startM, endM } = resolveWindowBounds(startStr, endStr);
+  const currentM = normalizeMinutesInWindow(timeStr, startM, endM);
   const ratio = (currentM - startM) / Math.max(1, endM - startM);
   if (ratio <= 0.35) return TIMING_ZONES.EARLY;
   if (ratio <= 0.70) return TIMING_ZONES.MID;
@@ -377,9 +402,8 @@ export const getDotPositionRatio = (status, timingZone, loggedTime, windowRange)
   if (status === PRAYER_STATUSES.IN_JAMAAH) return 0.12;
   if (status === PRAYER_STATUSES.ON_TIME) {
     if (loggedTime && windowRange?.start && windowRange?.end) {
-      const startM = timeToMinutes(windowRange.start);
-      const endM = Math.max(startM + 1, timeToMinutes(windowRange.end));
-      const tM = Math.max(startM, Math.min(endM, timeToMinutes(loggedTime)));
+      const { startM, endM } = resolveWindowBounds(windowRange.start, windowRange.end);
+      const tM = normalizeMinutesInWindow(loggedTime, startM, endM);
       const ratio = (tM - startM) / Math.max(1, endM - startM);
       return 0.28 + ratio * 0.36; // Smoothly spans [0.28 .. 0.64]
     }
@@ -441,13 +465,24 @@ export const getCountdownGradientColors = (diffSecs) => {
   ];
 };
 
-export const isPrayerInFuture = (prayer, selectedDate, todayKey, prayerTimes, now = new Date()) => {
+export const isPrayerInFuture = (
+  prayer,
+  selectedDate,
+  todayKey,
+  prayerTimes,
+  now = new Date(),
+  trackerMode = TRACKER_MODES.NORMAL
+) => {
   if (!prayer || !selectedDate || !todayKey) return false;
   if (selectedDate > todayKey) return true;
   if (selectedDate < todayKey) return false;
   if (!prayerTimes?.[prayer]) return false;
   const nowMins = now.getHours() * 60 + now.getMinutes();
-  const startMins = timeToMinutes(prayerTimes[prayer]);
+  const windowStart =
+    trackerMode === TRACKER_MODES.TRAVEL
+      ? getPrayerWindows(prayerTimes, trackerMode)?.[prayer]?.start || prayerTimes[prayer]
+      : prayerTimes[prayer];
+  const startMins = timeToMinutes(windowStart);
   return nowMins < startMins;
 };
 

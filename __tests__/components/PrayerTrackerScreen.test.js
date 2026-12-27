@@ -254,9 +254,9 @@ describe('PrayerTrackerScreen', () => {
     );
   });
 
-  it('opens Tracker Mode sheet and handles Travel (Qasr) and Excused Pause', async () => {
+  it('opens Tracker Mode sheet, confirms overwriting recorded prayers on Excused Pause, names selectedDate, and surfaces save errors', async () => {
     const now = new Date(2026, 11, 27, 12, 48, 0);
-    const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
+    const { getByTestId, queryByTestId } = render(<PrayerTrackerScreen now={now} />);
 
     fireEvent.press(getByTestId('tracker-mode-btn'));
     expect(getByTestId('tracker-mode-modal')).toBeTruthy();
@@ -266,11 +266,43 @@ describe('PrayerTrackerScreen', () => {
     });
     expect(mockSetTrackerMode).toHaveBeenCalledWith(TRACKER_MODES.TRAVEL);
 
+    // Since today has recorded prayers, Excused Pause shows inline confirmation first
     fireEvent.press(getByTestId('tracker-mode-btn'));
+    fireEvent.press(getByTestId('mode-option-excused'));
+    expect(getByTestId('excused-overwrite-confirm')).toBeTruthy();
+    expect(getByTestId('excused-overwrite-list').props.children).toContain('Fajr, Dhuhr, Maghrib, Isha');
+    expect(mockApplyExcusedDay).not.toHaveBeenCalled();
+
+    // Cancel returns without overwriting
+    fireEvent.press(getByTestId('excused-overwrite-cancel'));
+    expect(queryByTestId('excused-overwrite-confirm')).toBeNull();
+
+    // Confirm applies Excused Pause
+    fireEvent.press(getByTestId('mode-option-excused'));
     await act(async () => {
-      fireEvent.press(getByTestId('mode-option-excused'));
+      fireEvent.press(getByTestId('excused-overwrite-proceed'));
     });
     expect(mockApplyExcusedDay).toHaveBeenCalledWith('2026-12-27');
+
+    // Failed mode save keeps sheet open and shows visible error
+    mockSetTrackerMode.mockRejectedValueOnce(new Error('storage fail'));
+    fireEvent.press(getByTestId('tracker-mode-btn'));
+    await act(async () => {
+      fireEvent.press(getByTestId('mode-option-travel'));
+    });
+    expect(getByTestId('mode-save-error')).toBeTruthy();
+  });
+
+  it('unlocks Asr during Travel (Qasr) mode and names non-today selectedDate in Excused Pause subtitle', () => {
+    mockTrackerMode = TRACKER_MODES.TRAVEL;
+    mockSelectedDate = '2026-12-25';
+    const now = new Date(2026, 11, 27, 12, 48, 0);
+    const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
+
+    expect(getByTestId('fard-circle-Asr').props.accessibilityState?.disabled).toBe(false);
+    fireEvent.press(getByTestId('tracker-mode-btn'));
+    expect(getByTestId('mode-option-excused-subtitle').props.children).not.toContain('today');
+    expect(getByTestId('mode-option-excused-subtitle').props.children).toContain('25');
   });
 
   it('shows urgency banner when active prayer has less than 30 minutes left and is unlogged', () => {

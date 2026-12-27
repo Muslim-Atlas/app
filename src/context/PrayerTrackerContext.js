@@ -22,28 +22,47 @@ export const PrayerTrackerProvider = ({ children }) => {
   const logsRef = useRef(logs);
   const [selectedDate, setSelectedDate] = useState(() => getLocalDateKey());
   const [trackerMode, setTrackerModeState] = useState(TRACKER_MODES.NORMAL);
+  const trackerModeRef = useRef(TRACKER_MODES.NORMAL);
+  const localModeChangedRef = useRef(false);
+  const modeRequestSeqRef = useRef(0);
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     const loadState = async () => {
       try {
-        const [storedLogs, storedMode] = await Promise.all([
+        const [logsResult, modeResult] = await Promise.allSettled([
           AsyncStorage.getItem(PRAYER_TRACKER_STORAGE_KEY),
           AsyncStorage.getItem(PRAYER_TRACKER_MODE_KEY),
         ]);
-        if (storedLogs && isMounted) {
-          const parsed = JSON.parse(storedLogs);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            logsRef.current = parsed;
-            setLogs(parsed);
+
+        if (logsResult.status === 'fulfilled' && logsResult.value && isMounted) {
+          try {
+            const parsed = JSON.parse(logsResult.value);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const merged = { ...parsed, ...logsRef.current };
+              logsRef.current = merged;
+              setLogs(merged);
+            }
+          } catch (parseErr) {
+            console.warn('Failed to parse prayer tracker logs:', parseErr);
           }
+        } else if (logsResult.status === 'rejected') {
+          console.warn('Failed to load prayer tracker logs:', logsResult.reason);
         }
-        if (storedMode && isMounted && Object.values(TRACKER_MODES).includes(storedMode)) {
-          setTrackerModeState(storedMode);
+
+        if (
+          modeResult.status === 'fulfilled' &&
+          modeResult.value &&
+          isMounted &&
+          !localModeChangedRef.current &&
+          Object.values(TRACKER_MODES).includes(modeResult.value)
+        ) {
+          trackerModeRef.current = modeResult.value;
+          setTrackerModeState(modeResult.value);
+        } else if (modeResult.status === 'rejected') {
+          console.warn('Failed to load prayer tracker mode:', modeResult.reason);
         }
-      } catch (error) {
-        console.warn('Failed to load prayer tracker logs:', error);
       } finally {
         if (isMounted) setIsReady(true);
       }
@@ -55,24 +74,41 @@ export const PrayerTrackerProvider = ({ children }) => {
   }, []);
 
   const persistLogs = useCallback(async (nextLogs) => {
+    const prevLogs = logsRef.current;
     logsRef.current = nextLogs;
     setLogs(nextLogs);
     try {
       await AsyncStorage.setItem(PRAYER_TRACKER_STORAGE_KEY, JSON.stringify(nextLogs));
     } catch (error) {
+      logsRef.current = prevLogs;
+      setLogs(prevLogs);
       console.warn('Failed to save prayer tracker logs:', error);
+      throw error;
     }
   }, []);
 
-  const setTrackerMode = useCallback(async (mode) => {
+  const setTrackerMode = useCallback(async (mode, existingReqId = null) => {
     const nextMode = Object.values(TRACKER_MODES).includes(mode)
       ? mode
       : TRACKER_MODES.NORMAL;
+    const reqId = existingReqId ?? ++modeRequestSeqRef.current;
+    if (existingReqId !== null && existingReqId !== modeRequestSeqRef.current) {
+      return trackerModeRef.current;
+    }
+    const prevMode = trackerModeRef.current;
+    localModeChangedRef.current = true;
+    trackerModeRef.current = nextMode;
     setTrackerModeState(nextMode);
     try {
       await AsyncStorage.setItem(PRAYER_TRACKER_MODE_KEY, nextMode);
+      return nextMode;
     } catch (error) {
+      if (modeRequestSeqRef.current === reqId) {
+        trackerModeRef.current = prevMode;
+        setTrackerModeState(prevMode);
+      }
       console.warn('Failed to save prayer tracker mode:', error);
+      throw error;
     }
   }, []);
 
@@ -98,12 +134,16 @@ export const PrayerTrackerProvider = ({ children }) => {
 
   const applyExcusedDay = useCallback(
     async (date = selectedDate) => {
+      const reqId = ++modeRequestSeqRef.current;
+      localModeChangedRef.current = true;
       let nextDay = logsRef.current[date] || createDayLog(date);
       FARD_PRAYERS.forEach((prayer) => {
         nextDay = updatePrayerStatus(nextDay, 'fard', prayer, PRAYER_STATUSES.EXCUSED_TRAVEL, null, null);
       });
       await persistLogs({ ...logsRef.current, [date]: nextDay });
-      await setTrackerMode(TRACKER_MODES.EXCUSED);
+      if (modeRequestSeqRef.current === reqId) {
+        await setTrackerMode(TRACKER_MODES.EXCUSED, reqId);
+      }
       return nextDay;
     },
     [persistLogs, selectedDate, setTrackerMode]

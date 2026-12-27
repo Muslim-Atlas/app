@@ -38,6 +38,8 @@ import {
   hasPrayerSunnah,
   isPrayerInFuture,
   minutesToTime,
+  normalizeMinutesInWindow,
+  resolveWindowBounds,
   timeToMinutes,
 } from '../utils/prayerTracker';
 
@@ -233,6 +235,9 @@ export default function PrayerTrackerScreen({
   const [modalStep, setModalStep] = useState('log'); // 'log' | 'ontime'
   const [drumMins, setDrumMins] = useState(14 * 60 + 3);
   const [modeModalVisible, setModeModalVisible] = useState(false);
+  const [modeSaving, setModeSaving] = useState(false);
+  const [modeError, setModeError] = useState(null);
+  const [confirmExcusedOverwrite, setConfirmExcusedOverwrite] = useState(false);
 
   useEffect(() => {
     if (nowProp) {
@@ -268,7 +273,10 @@ export default function PrayerTrackerScreen({
     [activeLat, activeLng, now]
   );
 
-  const prayerWindows = useMemo(() => getPrayerWindows(prayerTimes), [prayerTimes]);
+  const prayerWindows = useMemo(
+    () => getPrayerWindows(prayerTimes, trackerMode),
+    [prayerTimes, trackerMode]
+  );
 
   const dayLog = getDayLog(selectedDate);
   const summary = getDailySummary(selectedDate);
@@ -325,7 +333,7 @@ export default function PrayerTrackerScreen({
         : 'Mode';
 
   const handleOpenLogModal = (prayer) => {
-    if (isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now)) {
+    if (isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now, trackerMode)) {
       return;
     }
     setActivePrayer(prayer);
@@ -346,16 +354,19 @@ export default function PrayerTrackerScreen({
   const handleOpenOntimePicker = () => {
     if (!activePrayer) return;
     const win = prayerWindows[activePrayer];
-    const startM = timeToMinutes(win.start);
-    const endM = Math.max(startM, timeToMinutes(win.end));
+    const { startM, endM } = resolveWindowBounds(win.start, win.end);
     const existingTime = dayLog.fardLoggedTime?.[activePrayer];
     let initialM = startM;
     if (existingTime) {
-      initialM = Math.max(startM, Math.min(endM, timeToMinutes(existingTime)));
+      initialM = normalizeMinutesInWindow(existingTime, startM, endM);
     } else if (isToday) {
       const nowMinus5 = now.getHours() * 60 + now.getMinutes() - 5;
-      if (nowMinus5 >= startM && nowMinus5 <= endM) {
-        initialM = nowMinus5;
+      const candidateM =
+        endM > 1440 && nowMinus5 < startM && nowMinus5 + 1440 <= endM
+          ? nowMinus5 + 1440
+          : nowMinus5;
+      if (candidateM >= startM && candidateM <= endM) {
+        initialM = candidateM;
       }
     }
     setDrumMins(initialM);
@@ -363,10 +374,11 @@ export default function PrayerTrackerScreen({
   };
 
   const activePrayerWindow = activePrayer ? prayerWindows[activePrayer] : null;
-  const activeStartM = activePrayerWindow ? timeToMinutes(activePrayerWindow.start) : 0;
-  const activeEndM = activePrayerWindow
-    ? Math.max(activeStartM, timeToMinutes(activePrayerWindow.end))
-    : 1439;
+  const activeBounds = activePrayerWindow
+    ? resolveWindowBounds(activePrayerWindow.start, activePrayerWindow.end)
+    : { startM: 0, endM: 1439, isOvernight: false };
+  const activeStartM = activeBounds.startM;
+  const activeEndM = activeBounds.endM;
 
   const clampToActiveWindow = (mins) => Math.max(activeStartM, Math.min(activeEndM, mins));
 
@@ -434,22 +446,76 @@ export default function PrayerTrackerScreen({
     );
   };
 
-  const handleToggleTravelMode = async () => {
-    const nextMode =
-      trackerMode === TRACKER_MODES.TRAVEL ? TRACKER_MODES.NORMAL : TRACKER_MODES.TRAVEL;
-    await setTrackerMode?.(nextMode);
+  const recordedFardForSelectedDay = useMemo(
+    () =>
+      FARD_PRAYERS.filter((prayer) => {
+        const st = dayLog.fard?.[prayer];
+        return Boolean(st && st !== PRAYER_STATUSES.EXCUSED_TRAVEL);
+      }),
+    [dayLog.fard]
+  );
+
+  const excusedDateLabel = isToday ? 'today' : formatHeaderDate(selectedDate);
+
+  const handleOpenModeModal = () => {
+    setModeError(null);
+    setConfirmExcusedOverwrite(false);
+    setModeModalVisible(true);
+  };
+
+  const handleCloseModeModal = () => {
+    if (modeSaving) return;
+    setModeError(null);
+    setConfirmExcusedOverwrite(false);
     setModeModalVisible(false);
   };
 
-  const handleToggleExcusedMode = async () => {
-    if (trackerMode === TRACKER_MODES.EXCUSED) {
-      await setTrackerMode?.(TRACKER_MODES.NORMAL);
-    } else if (applyExcusedDay) {
-      await applyExcusedDay(selectedDate);
-    } else {
-      await setTrackerMode?.(TRACKER_MODES.EXCUSED);
+  const handleToggleTravelMode = async () => {
+    if (modeSaving) return;
+    const nextMode =
+      trackerMode === TRACKER_MODES.TRAVEL ? TRACKER_MODES.NORMAL : TRACKER_MODES.TRAVEL;
+    setModeSaving(true);
+    setModeError(null);
+    setConfirmExcusedOverwrite(false);
+    try {
+      await setTrackerMode?.(nextMode);
+      setModeModalVisible(false);
+    } catch {
+      setModeError('Could not save Travel mode. Please try again.');
+    } finally {
+      setModeSaving(false);
     }
-    setModeModalVisible(false);
+  };
+
+  const commitExcusedMode = async () => {
+    if (modeSaving) return;
+    setModeSaving(true);
+    setModeError(null);
+    try {
+      if (trackerMode === TRACKER_MODES.EXCUSED) {
+        await setTrackerMode?.(TRACKER_MODES.NORMAL);
+      } else if (applyExcusedDay) {
+        await applyExcusedDay(selectedDate);
+      } else {
+        await setTrackerMode?.(TRACKER_MODES.EXCUSED);
+      }
+      setConfirmExcusedOverwrite(false);
+      setModeModalVisible(false);
+    } catch {
+      setModeError('Could not update Excused Pause. Please try again.');
+    } finally {
+      setModeSaving(false);
+    }
+  };
+
+  const handleToggleExcusedMode = async () => {
+    if (modeSaving) return;
+    if (trackerMode !== TRACKER_MODES.EXCUSED && recordedFardForSelectedDay.length > 0) {
+      setModeError(null);
+      setConfirmExcusedOverwrite(true);
+      return;
+    }
+    await commitExcusedMode();
   };
 
   const handleCycleCourtyardTheme = () => {
@@ -460,12 +526,13 @@ export default function PrayerTrackerScreen({
     setThemeOverrideKey(nextTheme);
   };
 
-  const drumHour = Math.floor(drumMins / 60);
+  const rawDrumHour = Math.floor(drumMins / 60);
+  const drumHour = ((rawDrumHour % 24) + 24) % 24;
   const drumMinute = drumMins % 60;
   const startHour = Math.floor(activeStartM / 60);
   const endHour = Math.floor(activeEndM / 60);
-  const prevHourText = drumHour > startHour ? pad2(drumHour - 1) : '—';
-  const nextHourText = drumHour < endHour ? pad2(drumHour + 1) : '—';
+  const prevHourText = rawDrumHour > startHour ? pad2((((rawDrumHour - 1) % 24) + 24) % 24) : '—';
+  const nextHourText = rawDrumHour < endHour ? pad2((((rawDrumHour + 1) % 24) + 24) % 24) : '—';
   const prevMinText = pad2((drumMinute - 5 + 60) % 60);
   const nextMinText = pad2((drumMinute + 5) % 60);
 
@@ -513,7 +580,7 @@ export default function PrayerTrackerScreen({
               styles.modePill,
               trackerMode !== TRACKER_MODES.NORMAL && styles.modePillActive,
             ]}
-            onPress={() => setModeModalVisible(true)}
+            onPress={handleOpenModeModal}
             accessibilityRole="button"
             accessibilityLabel="Open Travel and Excused Pause Menu"
           >
@@ -700,7 +767,7 @@ export default function PrayerTrackerScreen({
                   );
                   const visual = status ? STATUS_VISUALS[status] : null;
                   const isUnlogged = !status;
-                  const isFuture = isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now);
+                  const isFuture = isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now, trackerMode);
 
                   return (
                     <Pressable
@@ -885,7 +952,7 @@ export default function PrayerTrackerScreen({
               const status = dayLog.fard?.[prayer];
               const visual = status ? STATUS_VISUALS[status] : null;
               const showSunnahBadge = hasPrayerSunnah(dayLog, prayer);
-              const isFuture = isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now);
+              const isFuture = isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now, trackerMode);
 
               return (
                 <TouchableOpacity
@@ -1353,11 +1420,11 @@ export default function PrayerTrackerScreen({
         visible={modeModalVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setModeModalVisible(false)}
+        onRequestClose={handleCloseModeModal}
       >
         <Pressable
           style={styles.modalBackdrop}
-          onPress={() => setModeModalVisible(false)}
+          onPress={handleCloseModeModal}
         >
           <Pressable
             style={styles.modeSheet}
@@ -1375,7 +1442,8 @@ export default function PrayerTrackerScreen({
               <TouchableOpacity
                 testID="tracker-mode-close"
                 style={styles.sheetCloseBtn}
-                onPress={() => setModeModalVisible(false)}
+                onPress={handleCloseModeModal}
+                disabled={modeSaving}
                 accessibilityRole="button"
                 accessibilityLabel="Close tracker mode menu"
               >
@@ -1387,59 +1455,100 @@ export default function PrayerTrackerScreen({
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              testID="mode-option-travel"
-              style={[
-                styles.modeOptionCard,
-                trackerMode === TRACKER_MODES.TRAVEL && styles.modeOptionCardSelected,
-              ]}
-              onPress={handleToggleTravelMode}
-              accessibilityRole="button"
-            >
-              <View style={styles.modeOptionTextCol}>
-                <Text style={styles.modeOptionTitle}>Travelling (Qasr)</Text>
-                <Text style={styles.modeOptionSubtitle}>
-                  Shortened prayers & flexible windows
-                </Text>
+            {modeError ? (
+              <View style={styles.modeErrorBox} testID="mode-save-error">
+                <Text style={styles.modeErrorText}>{modeError}</Text>
               </View>
-              <View
-                style={[
-                  styles.modeRadio,
-                  trackerMode === TRACKER_MODES.TRAVEL && styles.modeRadioActive,
-                ]}
-              >
-                {trackerMode === TRACKER_MODES.TRAVEL ? (
-                  <View style={styles.modeRadioDot} />
-                ) : null}
-              </View>
-            </TouchableOpacity>
+            ) : null}
 
-            <TouchableOpacity
-              testID="mode-option-excused"
-              style={[
-                styles.modeOptionCard,
-                trackerMode === TRACKER_MODES.EXCUSED && styles.modeOptionCardSelected,
-              ]}
-              onPress={handleToggleExcusedMode}
-              accessibilityRole="button"
-            >
-              <View style={styles.modeOptionTextCol}>
-                <Text style={styles.modeOptionTitle}>Excused Pause</Text>
-                <Text style={styles.modeOptionSubtitle}>
-                  {`Mark today exempt & protect ${streak}d streak`}
+            {confirmExcusedOverwrite ? (
+              <View style={styles.modeConfirmBox} testID="excused-overwrite-confirm">
+                <Text style={styles.modeConfirmTitle}>
+                  {`Replace recorded prayers for ${excusedDateLabel}?`}
                 </Text>
+                <Text style={styles.modeConfirmBody} testID="excused-overwrite-list">
+                  {`This will mark ${recordedFardForSelectedDay.join(', ')} as Exempt and clear their logged times.`}
+                </Text>
+                <View style={styles.modeConfirmActions}>
+                  <TouchableOpacity
+                    testID="excused-overwrite-cancel"
+                    style={styles.drumBackBtn}
+                    onPress={() => setConfirmExcusedOverwrite(false)}
+                    disabled={modeSaving}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.drumBackText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="excused-overwrite-proceed"
+                    style={styles.drumConfirmBtn}
+                    onPress={commitExcusedMode}
+                    disabled={modeSaving}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.drumConfirmText}>Confirm Excused</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <View
-                style={[
-                  styles.modeRadio,
-                  trackerMode === TRACKER_MODES.EXCUSED && styles.modeRadioActive,
-                ]}
-              >
-                {trackerMode === TRACKER_MODES.EXCUSED ? (
-                  <View style={styles.modeRadioDot} />
-                ) : null}
-              </View>
-            </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity
+                  testID="mode-option-travel"
+                  style={[
+                    styles.modeOptionCard,
+                    trackerMode === TRACKER_MODES.TRAVEL && styles.modeOptionCardSelected,
+                  ]}
+                  onPress={handleToggleTravelMode}
+                  disabled={modeSaving}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.modeOptionTextCol}>
+                    <Text style={styles.modeOptionTitle}>Travelling (Qasr)</Text>
+                    <Text style={styles.modeOptionSubtitle}>
+                      Shortened prayers &amp; combined Jam&apos; windows
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.modeRadio,
+                      trackerMode === TRACKER_MODES.TRAVEL && styles.modeRadioActive,
+                    ]}
+                  >
+                    {trackerMode === TRACKER_MODES.TRAVEL ? (
+                      <View style={styles.modeRadioDot} />
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  testID="mode-option-excused"
+                  style={[
+                    styles.modeOptionCard,
+                    trackerMode === TRACKER_MODES.EXCUSED && styles.modeOptionCardSelected,
+                  ]}
+                  onPress={handleToggleExcusedMode}
+                  disabled={modeSaving}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.modeOptionTextCol}>
+                    <Text style={styles.modeOptionTitle}>Excused Pause</Text>
+                    <Text style={styles.modeOptionSubtitle} testID="mode-option-excused-subtitle">
+                      {`Mark ${excusedDateLabel} exempt & protect ${streak}d streak`}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.modeRadio,
+                      trackerMode === TRACKER_MODES.EXCUSED && styles.modeRadioActive,
+                    ]}
+                  >
+                    {trackerMode === TRACKER_MODES.EXCUSED ? (
+                      <View style={styles.modeRadioDot} />
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              </>
+            )}
           </Pressable>
         </Pressable>
       </Modal>
@@ -2413,6 +2522,43 @@ const createStyles = (isDark) => {
       height: 11,
       borderRadius: 5.5,
       backgroundColor: emeraldAccent,
+    },
+    modeErrorBox: {
+      borderRadius: 12,
+      backgroundColor: isDark ? 'rgba(186, 26, 26, 0.18)' : '#FEF2F2',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA',
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    modeErrorText: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 12,
+      color: isDark ? '#FCA5A5' : '#991B1B',
+    },
+    modeConfirmBox: {
+      borderRadius: 16,
+      backgroundColor: subSurfaceBg,
+      borderWidth: 1,
+      borderColor: hairline,
+      padding: 14,
+      gap: 10,
+    },
+    modeConfirmTitle: {
+      fontFamily: 'Syne-Bold',
+      fontSize: 14,
+      color: ink,
+    },
+    modeConfirmBody: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 12.5,
+      lineHeight: 18,
+      color: inkMuted,
+    },
+    modeConfirmActions: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 4,
     },
   });
 };
