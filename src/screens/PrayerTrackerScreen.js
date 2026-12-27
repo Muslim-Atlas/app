@@ -1948,7 +1948,7 @@ const createStyles = (isDark) => {
       overflow: 'hidden',
     },
     courtyardImage: {
-      width: '96%',
+      width: '100%',
       height: 160,
     },
     courtyardImageBlueprint: {
