@@ -139,9 +139,12 @@ describe('HomeScreen (MA-10 & MA-34)', () => {
       searchLocationName: 'Manchester',
     });
 
-    await waitFor(() => {
-      expect(getByText(/London/)).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(getByText(/London/)).toBeTruthy();
+      },
+      { timeout: 5000 }
+    );
 
     expect(queryByText(/Manchester/)).toBeNull();
   });

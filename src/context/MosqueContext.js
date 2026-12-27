@@ -53,6 +53,7 @@ export const MosqueProvider = ({ children }) => {
   const halalFoodRef = useRef(halalFood);
   const lastRefreshTimestamp = useRef(0);
   const watcherSubRef = useRef(null);
+  const isStartingWatcherRef = useRef(false);
 
   useEffect(() => {
     searchOriginRef.current = searchOrigin;
@@ -807,18 +808,26 @@ export const MosqueProvider = ({ children }) => {
             ])
           : [null, null];
 
-        const hasWarmCache =
+        const hasWarmCellCache = respectCache && Boolean(cachedMosques && cachedFood);
+        const hasWarmInMemory =
           respectCache &&
           !isNewGridCell &&
-          (cachedMosques || mosquesRef.current.length > 0) &&
-          (cachedFood || halalFoodRef.current.length > 0);
+          mosquesRef.current.length > 0 &&
+          halalFoodRef.current.length > 0;
+        const hasWarmCache = hasWarmCellCache || hasWarmInMemory;
 
         if (hasWarmCache) {
-          if (movedDistance > 200) {
+          if (hasWarmCellCache && (isNewGridCell || movedDistance > 200 || mosquesRef.current.length === 0)) {
+            setMosques(resortCachedItems(cachedMosques.places, newLat, newLng));
+          } else if (movedDistance > 200) {
             setMosques(prevItems => resortCachedItems(prevItems, newLat, newLng));
+          }
+          if (hasWarmCellCache && (isNewGridCell || movedDistance > 200 || halalFoodRef.current.length === 0)) {
+            setHalalFood(resortCachedItems(cachedFood.places, newLat, newLng));
+          } else if (movedDistance > 200) {
             setHalalFood(prevItems => resortCachedItems(prevItems, newLat, newLng));
           }
-        } else if (isNewGridCell || !respectCache || !cachedMosques || !cachedFood) {
+        } else {
           const shouldClear = !respectCache;
           await Promise.all([
             searchArea(newLat, newLng, MAX_DISCOVERY_RADIUS_METERS, loc, MAX_RESULT_COUNT, shouldClear),
@@ -865,8 +874,11 @@ export const MosqueProvider = ({ children }) => {
   // Foreground-only throttled location watcher + AppState pause/resume
   useEffect(() => {
     let isMounted = true;
+    let watcherGeneration = 0;
 
     const stopWatcher = () => {
+      watcherGeneration += 1;
+      isStartingWatcherRef.current = false;
       if (watcherSubRef.current) {
         watcherSubRef.current.remove();
         watcherSubRef.current = null;
@@ -874,10 +886,18 @@ export const MosqueProvider = ({ children }) => {
     };
 
     const startWatcher = async () => {
-      if (watcherSubRef.current || typeof Location.watchPositionAsync !== 'function') return;
+      if (
+        watcherSubRef.current ||
+        isStartingWatcherRef.current ||
+        typeof Location.watchPositionAsync !== 'function'
+      ) {
+        return;
+      }
+      isStartingWatcherRef.current = true;
+      const generation = ++watcherGeneration;
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
-        if (status !== 'granted' || !isMounted) return;
+        if (status !== 'granted' || !isMounted || generation !== watcherGeneration) return;
         const sub = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy?.Balanced,
@@ -890,13 +910,23 @@ export const MosqueProvider = ({ children }) => {
             }
           }
         );
-        if (!isMounted || AppState.currentState === 'background' || AppState.currentState === 'inactive') {
+        if (
+          !isMounted ||
+          generation !== watcherGeneration ||
+          watcherSubRef.current ||
+          AppState.currentState === 'background' ||
+          AppState.currentState === 'inactive'
+        ) {
           sub?.remove?.();
         } else {
           watcherSubRef.current = sub;
         }
       } catch (err) {
         console.warn('Location watcher start error:', err);
+      } finally {
+        if (generation === watcherGeneration) {
+          isStartingWatcherRef.current = false;
+        }
       }
     };
 
