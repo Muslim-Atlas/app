@@ -359,15 +359,34 @@ export default function TasbihScreen({ navigation }) {
   );
 
   return (
-    <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.surface }]}
-      edges={['top', 'left', 'right']}
-    >
-      {/* Clean flat editorial header seamlessly blended with screen surface */}
+    <View style={[styles.safeArea, { backgroundColor: colors.surface }]}>
+      {/* Full-Screen Edge-to-Edge Tasbih Strand (extends into top safe area in Vertical mode) */}
       <View
-        style={[styles.headerBar, { backgroundColor: colors.surface }]}
+        testID={isVertical ? 'tasbih-vertical-stage' : 'tasbih-horizontal-stage'}
+        style={styles.fullBleedStrand}
+      >
+        <TasbihBeadTrack
+          count={count}
+          target={target}
+          material={material}
+          orientation={orientation}
+          onAdvance={handleAdvance}
+          onDecrement={handleDecrement}
+          onDirectionLock={handleDirectionLock}
+          incrementDirection={incrementDirection}
+          isDark={isDark}
+          isAtLimit={isAtLimit}
+          hapticsEnabled={hapticsEnabled}
+        />
+      </View>
+
+      <SafeAreaView
+        style={styles.safeAreaOverlay}
+        edges={['top', 'left', 'right']}
         pointerEvents="box-none"
       >
+        {/* Clean transparent editorial header floating over full-bleed strand */}
+        <View style={styles.headerBar} pointerEvents="box-none">
         <View style={styles.header} pointerEvents="box-none">
           <View style={styles.headerLeftRow} pointerEvents="box-none">
             <TouchableOpacity
@@ -436,28 +455,8 @@ export default function TasbihScreen({ navigation }) {
         </View>
       </View>
 
-      {/* Clipped Stage Area below header: vertical strand NEVER bleeds into header/status bar */}
-      <View style={styles.stageArea}>
-        {/* Full-Bleed Tasbih Strand Background Layer */}
-        <View
-          testID={isVertical ? 'tasbih-vertical-stage' : 'tasbih-horizontal-stage'}
-          style={styles.fullBleedStrand}
-        >
-          <TasbihBeadTrack
-            count={count}
-            target={target}
-            material={material}
-            orientation={orientation}
-            onAdvance={handleAdvance}
-            onDecrement={handleDecrement}
-            onDirectionLock={handleDirectionLock}
-            incrementDirection={incrementDirection}
-            isDark={isDark}
-            isAtLimit={isAtLimit}
-            hapticsEnabled={hapticsEnabled}
-          />
-        </View>
-
+      {/* Transparent Stage Overlay below header */}
+      <View style={styles.stageArea} pointerEvents="box-none">
         <View style={styles.screenContainer} pointerEvents="box-none">
           {isVertical ? (
             /* Vertical Split Canvas: Left column controls, right-thumb curved strand */
@@ -793,12 +792,17 @@ export default function TasbihScreen({ navigation }) {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
+    flex: 1,
+    position: 'relative',
+  },
+  safeAreaOverlay: {
     flex: 1,
   },
   headerBar: {
