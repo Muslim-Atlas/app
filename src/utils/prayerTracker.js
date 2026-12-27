@@ -279,7 +279,7 @@ const hasLateOrMissedFard = (dayLog) =>
   });
 
 export const calculateStreak = (logs, today = getLocalDateKey()) => {
-  if (hasLateOrMissedFard(logs[today])) {
+  if (!logs || typeof logs !== 'object' || hasLateOrMissedFard(logs[today])) {
     return 0;
   }
 

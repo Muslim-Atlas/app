@@ -704,6 +704,7 @@ export default function PrayerTrackerScreen({
                       accessibilityLabel={`${prayer} timing dot`}
                     >
                       <View
+                        key={`${prayer}-${isUnlogged ? 'unlogged' : 'logged'}`}
                         testID={`scatter-dot-${prayer}`}
                         style={[
                           styles.scatterDot,
@@ -713,6 +714,7 @@ export default function PrayerTrackerScreen({
                             : {
                                 backgroundColor: visual.dotFill,
                                 borderColor: isDark ? '#191C1F' : '#FFFFFF',
+                                borderStyle: 'solid',
                               },
                         ]}
                       />
