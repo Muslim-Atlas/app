@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useTasbih } from '../context/TasbihContext';
 import TasbihBeadTrack, {
@@ -73,7 +73,7 @@ function getStitchColors(isDark) {
   };
 }
 
-export default function TasbihScreen() {
+export default function TasbihScreen({ navigation }) {
   const { theme } = useTheme();
   const {
     count,
@@ -89,6 +89,7 @@ export default function TasbihScreen() {
     setOrientation,
     setDhikr,
     setTarget,
+    setHapticsEnabled,
   } = useTasbih();
 
   const [dhikrModalVisible, setDhikrModalVisible] = useState(false);
@@ -368,18 +369,57 @@ export default function TasbihScreen() {
         pointerEvents="box-none"
       >
         <View style={styles.header} pointerEvents="box-none">
-          <View style={styles.headerTitleCol} pointerEvents="none">
-            <Text style={[styles.title, { color: colors.ink }]}>Tasbih</Text>
+          <View style={styles.headerLeftRow} pointerEvents="box-none">
+            <TouchableOpacity
+              testID="tasbih-back-button"
+              accessibilityRole="button"
+              accessibilityLabel="Back to Home"
+              onPress={() => {
+                if (navigation?.canGoBack?.()) {
+                  navigation.goBack();
+                } else {
+                  navigation?.navigate?.('Home');
+                }
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.headerBackBtn}
+            >
+              <Ionicons name="chevron-back" size={24} color={colors.ink} />
+            </TouchableOpacity>
+            <View style={styles.headerTitleCol} pointerEvents="none">
+              <Text style={[styles.title, { color: colors.ink }]}>Tasbih</Text>
+            </View>
           </View>
 
           <View style={styles.headerControls}>
+            <TouchableOpacity
+              testID="tasbih-haptics-toggle"
+              accessibilityRole="button"
+              accessibilityState={{ selected: hapticsEnabled }}
+              accessibilityLabel={`Haptics ${hapticsEnabled ? 'on' : 'off'}. Tap to toggle.`}
+              onPress={() => setHapticsEnabled(!hapticsEnabled)}
+              style={[
+                styles.headerCircleBtn,
+                {
+                  backgroundColor: hapticsEnabled ? colors.sageBg : colors.containerLow,
+                  borderColor: hapticsEnabled ? colors.sageBorder : colors.border,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={hapticsEnabled ? 'vibrate' : 'vibrate-off'}
+                size={21}
+                color={hapticsEnabled ? colors.primary : colors.muted}
+              />
+            </TouchableOpacity>
+
             <TouchableOpacity
               testID="tasbih-orientation-toggle"
               accessibilityRole="button"
               accessibilityLabel={`Orientation: ${isVertical ? 'Vertical' : 'Horizontal'}. Tap to switch.`}
               onPress={handleToggleOrientation}
               style={[
-                styles.headerPill,
+                styles.headerCircleBtn,
                 {
                   backgroundColor: colors.containerLow,
                   borderColor: colors.border,
@@ -388,12 +428,9 @@ export default function TasbihScreen() {
             >
               <Ionicons
                 name={isVertical ? 'swap-vertical' : 'swap-horizontal'}
-                size={14}
+                size={21}
                 color={colors.primary}
               />
-              <Text style={[styles.headerPillText, { color: colors.ink }]}>
-                {isVertical ? 'Vertical' : 'Horizontal'}
-              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -914,6 +951,20 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 20,
   },
+  headerLeftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+  },
+  headerBackBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: -8,
+  },
   headerTitleCol: {
     gap: 3,
     flexShrink: 1,
@@ -933,21 +984,15 @@ const styles = StyleSheet.create({
   headerControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
   },
-  headerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
+  headerCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
-  },
-  headerPillText: {
-    fontFamily: 'Syne-Bold',
-    fontSize: 11.5,
-    lineHeight: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   readoutSection: {
     alignItems: 'center',

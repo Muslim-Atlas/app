@@ -26,6 +26,7 @@ jest.mock('@expo/vector-icons', () => {
   const { Text } = require('react-native');
   return {
     Ionicons: ({ name, ...props }) => <Text {...props}>{name}</Text>,
+    MaterialCommunityIcons: ({ name, ...props }) => <Text {...props}>{name}</Text>,
   };
 });
 
@@ -37,10 +38,10 @@ jest.mock('../../src/context/ThemeContext', () => {
   };
 });
 
-const renderScreen = () =>
+const renderScreen = (navigation) =>
   render(
     <TasbihProvider>
-      <TasbihScreen />
+      <TasbihScreen navigation={navigation} />
     </TasbihProvider>
   );
 
@@ -156,8 +157,9 @@ describe('TasbihScreen', () => {
 
     expect(queryByText('3D Tasbih')).toBeNull();
     expect(queryByText('Tactile Dhikr')).toBeNull();
+    expect(getByTestId('tasbih-back-button')).toBeTruthy();
+    expect(getByTestId('tasbih-haptics-toggle')).toBeTruthy();
     expect(getByTestId('tasbih-orientation-toggle')).toBeTruthy();
-    expect(getByText('Horizontal')).toBeTruthy();
     expect(queryByTestId('tasbih-voice-toggle')).toBeNull();
     expect(getByText('سُبْحَانَ اللَّهِ')).toBeTruthy();
     expect(getByText('SubhanAllah · Tap to change')).toBeTruthy();
@@ -218,19 +220,27 @@ describe('TasbihScreen', () => {
     expect(getByTestId('tasbih-count').props.children).toBe(1);
   });
 
-  it('toggles between Horizontal and Vertical tasbih orientations', async () => {
-    const { getByTestId, queryByTestId, getByText } = renderScreen();
+  it('toggles between Horizontal and Vertical tasbih orientations, toggles haptics, and navigates back to Home', async () => {
+    const mockNavigation = { canGoBack: () => true, goBack: jest.fn(), navigate: jest.fn() };
+    const { getByTestId, queryByTestId, getByText } = renderScreen(mockNavigation);
 
-    expect(getByText('Horizontal')).toBeTruthy();
     expect(queryByTestId('tasbih-vertical-stage')).toBeNull();
+    expect(getByTestId('tasbih-haptics-toggle').props.accessibilityState.selected).toBe(true);
+
+    fireEvent.press(getByTestId('tasbih-haptics-toggle'));
+    await waitFor(() => {
+      expect(getByTestId('tasbih-haptics-toggle').props.accessibilityState.selected).toBe(false);
+    });
 
     fireEvent.press(getByTestId('tasbih-orientation-toggle'));
 
     await waitFor(() => {
-      expect(getByText('Vertical')).toBeTruthy();
       expect(getByTestId('tasbih-vertical-stage')).toBeTruthy();
       expect(getByText('Swipe bead to count')).toBeTruthy();
     });
+
+    fireEvent.press(getByTestId('tasbih-back-button'));
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
   });
 
   it('opens the Select Dhikr bottom sheet modal and updates active dhikr & target count', async () => {
