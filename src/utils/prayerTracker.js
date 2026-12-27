@@ -399,3 +399,64 @@ export const getUrgentPrayer = ({ name, endTime, status }, now = new Date()) => 
   if (!Number.isFinite(end) || remainingMs <= 0 || remainingMs >= 30 * 60 * 1000) return null;
   return { name, minutesRemaining: Math.ceil(remainingMs / 60000) };
 };
+
+export const getCountdownGradientColors = (diffSecs) => {
+  const GreenStart = [5, 150, 105];
+  const GreenEnd = [4, 120, 87];
+  const YellowStart = [217, 119, 6];
+  const YellowEnd = [180, 83, 9];
+  const RedStart = [220, 38, 38];
+  const RedEnd = [153, 27, 27];
+
+  const interpolate = (c1, c2, p) => [
+    Math.round(c1[0] * (1 - p) + c2[0] * p),
+    Math.round(c1[1] * (1 - p) + c2[1] * p),
+    Math.round(c1[2] * (1 - p) + c2[2] * p),
+  ];
+
+  let startRgb;
+  let endRgb;
+  if (diffSecs >= 4500) {
+    startRgb = GreenStart;
+    endRgb = GreenEnd;
+  } else if (diffSecs > 3600) {
+    const p = (diffSecs - 3600) / 900;
+    startRgb = interpolate(YellowStart, GreenStart, p);
+    endRgb = interpolate(YellowEnd, GreenEnd, p);
+  } else if (diffSecs > 2700) {
+    startRgb = YellowStart;
+    endRgb = YellowEnd;
+  } else if (diffSecs > 1800) {
+    const p = (diffSecs - 1800) / 900;
+    startRgb = interpolate(RedStart, YellowStart, p);
+    endRgb = interpolate(RedEnd, YellowEnd, p);
+  } else {
+    startRgb = RedStart;
+    endRgb = RedEnd;
+  }
+
+  return [
+    `rgb(${startRgb[0]}, ${startRgb[1]}, ${startRgb[2]})`,
+    `rgb(${endRgb[0]}, ${endRgb[1]}, ${endRgb[2]})`,
+  ];
+};
+
+export const isPrayerInFuture = (prayer, selectedDate, todayKey, prayerTimes, now = new Date()) => {
+  if (!prayer || !selectedDate || !todayKey) return false;
+  if (selectedDate > todayKey) return true;
+  if (selectedDate < todayKey) return false;
+  if (!prayerTimes?.[prayer]) return false;
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const startMins = timeToMinutes(prayerTimes[prayer]);
+  return nowMins < startMins;
+};
+
+export const SUNNAH_METADATA = {
+  Fajr: { label: '2 before', keys: ['FajrBefore'] },
+  Dhuhr: { label: '4 before · 2 after', keys: ['DhuhrBefore', 'DhuhrAfter'] },
+  Asr: null,
+  Maghrib: { label: '2 after', keys: ['MaghribAfter'] },
+  Isha: { label: '2 after', keys: ['IshaAfter'] },
+};
+
+export const getSunnahMetaForPrayer = (prayer) => SUNNAH_METADATA[prayer] || null;

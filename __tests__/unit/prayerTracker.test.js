@@ -4,13 +4,16 @@ import {
   calculateDailySummary,
   calculateStreak,
   createDayLog,
+  getCountdownGradientColors,
   getCourtyardStage,
   getCourtyardThemeForDate,
   getDotPositionRatio,
   getFiveDayWindow,
+  getSunnahMetaForPrayer,
   getTimingZoneFromTime,
   getUrgentPrayer,
   hasPrayerSunnah,
+  isPrayerInFuture,
   PRAYER_STATUSES,
   PRAYER_TRACKER_MODE_KEY,
   PRAYER_TRACKER_STORAGE_KEY,
@@ -201,6 +204,32 @@ describe('prayer tracker domain helpers', () => {
   it('switches dates with local calendar arithmetic across month and year boundaries', () => {
     expect(addDays('2027-01-31', 1)).toBe('2027-02-01');
     expect(addDays('2027-01-01', -1)).toBe('2026-12-31');
+  });
+
+  it('matches HomeScreen countdown gradient colors for green, amber, and red thresholds', () => {
+    expect(getCountdownGradientColors(5000)).toEqual(['rgb(5, 150, 105)', 'rgb(4, 120, 87)']);
+    expect(getCountdownGradientColors(3000)).toEqual(['rgb(217, 119, 6)', 'rgb(180, 83, 9)']);
+    expect(getCountdownGradientColors(1200)).toEqual(['rgb(220, 38, 38)', 'rgb(153, 27, 27)']);
+  });
+
+  it('blocks future prayers on today and future dates while allowing past dates', () => {
+    const times = { Fajr: '05:12', Dhuhr: '12:04', Asr: '14:03', Maghrib: '15:49', Isha: '17:22' };
+    const now = new Date(2026, 11, 27, 12, 48, 0);
+    expect(isPrayerInFuture('Dhuhr', '2026-12-27', '2026-12-27', times, now)).toBe(false);
+    expect(isPrayerInFuture('Asr', '2026-12-27', '2026-12-27', times, now)).toBe(true);
+    expect(isPrayerInFuture('Fajr', '2026-12-28', '2026-12-27', times, now)).toBe(true);
+    expect(isPrayerInFuture('Isha', '2026-12-26', '2026-12-27', times, now)).toBe(false);
+  });
+
+  it('returns simplified Sunnah metadata with null for Asr', () => {
+    expect(getSunnahMetaForPrayer('Fajr')).toEqual({ label: '2 before', keys: ['FajrBefore'] });
+    expect(getSunnahMetaForPrayer('Dhuhr')).toEqual({
+      label: '4 before · 2 after',
+      keys: ['DhuhrBefore', 'DhuhrAfter'],
+    });
+    expect(getSunnahMetaForPrayer('Asr')).toBeNull();
+    expect(getSunnahMetaForPrayer('Maghrib')).toEqual({ label: '2 after', keys: ['MaghribAfter'] });
+    expect(getSunnahMetaForPrayer('Isha')).toEqual({ label: '2 after', keys: ['IshaAfter'] });
   });
 });
 

@@ -5,6 +5,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -24,16 +25,18 @@ import {
   TRACKER_MODES,
   calculateDailyScore,
   diffDays,
+  getCountdownGradientColors,
   getCourtyardStage,
   getCourtyardThemeForDate,
   getDotPositionRatio,
   getFiveDayWindow,
   getLocalDateKey,
   getPrayerWindows,
-  getSunnahKey,
+  getSunnahMetaForPrayer,
   getTimingZoneFromTime,
   getUrgentPrayer,
   hasPrayerSunnah,
+  isPrayerInFuture,
   minutesToTime,
   timeToMinutes,
 } from '../utils/prayerTracker';
@@ -42,24 +45,10 @@ const DEFAULT_COORDS = { latitude: 51.5074, longitude: -0.1278 };
 const SCATTER_HEIGHT = 136;
 const DOT_SIZE = 15;
 
-// Static require map so Metro bundles all 12 transparent 3D courtyard PNGs cleanly
+// Static require map using the completed Stage 5 3D courtyard PNGs so Stage 0-5 are 100% pixel-locked
 const COURTYARD_IMAGES = {
-  minA: [
-    require('../../assets/courtyard/courtyard_minA_s0_transparent.png'),
-    require('../../assets/courtyard/courtyard_minA_s1_transparent.png'),
-    require('../../assets/courtyard/courtyard_minA_s2_transparent.png'),
-    require('../../assets/courtyard/courtyard_minA_s3_transparent.png'),
-    require('../../assets/courtyard/courtyard_minA_s4_transparent.png'),
-    require('../../assets/courtyard/courtyard_minA_s5_transparent.png'),
-  ],
-  minB: [
-    require('../../assets/courtyard/courtyard_minB_s0_transparent.png'),
-    require('../../assets/courtyard/courtyard_minB_s1_transparent.png'),
-    require('../../assets/courtyard/courtyard_minB_s2_transparent.png'),
-    require('../../assets/courtyard/courtyard_minB_s3_transparent.png'),
-    require('../../assets/courtyard/courtyard_minB_s4_transparent.png'),
-    require('../../assets/courtyard/courtyard_minB_s5_transparent.png'),
-  ],
+  minA: require('../../assets/courtyard/courtyard_minA_s5_transparent.png'),
+  minB: require('../../assets/courtyard/courtyard_minB_s5_transparent.png'),
 };
 
 const STATUS_VISUALS = {
@@ -101,7 +90,7 @@ const STATUS_VISUALS = {
     bg: '#6B7280',
     dotFill: '#6B7280',
     iconSet: 'ion',
-    iconName: 'moon-outline',
+    iconName: 'shield-checkmark-outline',
   },
 };
 
@@ -173,6 +162,7 @@ const getNextPrayerCountdown = (times, now) => {
 
   return {
     nextName: next.name,
+    diffSecs,
     hours: pad(Math.floor(diffSecs / 3600)),
     mins: pad(Math.floor((diffSecs % 3600) / 60)),
     secs: pad(diffSecs % 60),
@@ -223,6 +213,7 @@ export default function PrayerTrackerScreen({
   const [liveTime, setLiveTime] = useState(() => nowProp || new Date());
   const [pageOffset, setPageOffset] = useState(0);
   const [themeOverrideKey, setThemeOverrideKey] = useState(null);
+  const [courtyardWidth, setCourtyardWidth] = useState(340);
 
   // Modal state: single modal for Log Prayer <-> On Time Drum Picker to avoid nested Modal issues on iOS
   const [activePrayer, setActivePrayer] = useState(null);
@@ -281,7 +272,8 @@ export default function PrayerTrackerScreen({
     return COURTYARD_THEMES.find((t) => t.key === themeOverrideKey) || defaultCourtyardTheme;
   }, [themeOverrideKey, defaultCourtyardTheme]);
 
-  const courtyardSource = COURTYARD_IMAGES[courtyardTheme.key][courtyardStage];
+  const courtyardSource = COURTYARD_IMAGES[courtyardTheme.key];
+  const courtyardRevealPct = Math.round((courtyardStage / 5) * 100);
 
   const countdown = useMemo(
     () => getNextPrayerCountdown(prayerTimes, now),
@@ -321,6 +313,9 @@ export default function PrayerTrackerScreen({
         : 'Mode';
 
   const handleOpenLogModal = (prayer) => {
+    if (isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now)) {
+      return;
+    }
     setActivePrayer(prayer);
     setModalStep('log');
   };
@@ -396,16 +391,15 @@ export default function PrayerTrackerScreen({
     handleClosePrayerModal();
   };
 
-  const handleToggleRawatib = async (position) => {
+  const handleToggleSunnahPrayer = async () => {
     if (!activePrayer) return;
-    const sunnahKey = getSunnahKey(activePrayer, position);
-    const currentlyLogged = Boolean(dayLog.sunnah?.[sunnahKey]);
-    await setPrayerStatus(
-      selectedDate,
-      'sunnah',
-      sunnahKey,
-      currentlyLogged ? null : PRAYER_STATUSES.ON_TIME
-    );
+    const meta = getSunnahMetaForPrayer(activePrayer);
+    if (!meta) return;
+    const currentlyLogged = meta.keys.some((k) => Boolean(dayLog.sunnah?.[k]));
+    const nextStatus = currentlyLogged ? null : PRAYER_STATUSES.ON_TIME;
+    for (const key of meta.keys) {
+      await setPrayerStatus(selectedDate, 'sunnah', key, nextStatus);
+    }
   };
 
   const handleToggleWitr = async () => {
@@ -463,11 +457,9 @@ export default function PrayerTrackerScreen({
   const prevMinText = pad2((drumMinute - 5 + 60) % 60);
   const nextMinText = pad2((drumMinute + 5) % 60);
 
-  const activeBeforeLogged = activePrayer
-    ? Boolean(dayLog.sunnah?.[getSunnahKey(activePrayer, 'before')])
-    : false;
-  const activeAfterLogged = activePrayer
-    ? Boolean(dayLog.sunnah?.[getSunnahKey(activePrayer, 'after')])
+  const activeSunnahMeta = activePrayer ? getSunnahMetaForPrayer(activePrayer) : null;
+  const activeSunnahLogged = activeSunnahMeta
+    ? activeSunnahMeta.keys.some((k) => Boolean(dayLog.sunnah?.[k]))
     : false;
   const activeStatus = activePrayer ? dayLog.fard?.[activePrayer] : null;
 
@@ -501,9 +493,6 @@ export default function PrayerTrackerScreen({
             <Text style={styles.headerTitle} numberOfLines={1}>
               Prayer Tracker
             </Text>
-            <Text style={styles.headerDate} testID="header-date-label" numberOfLines={1}>
-              {formatHeaderDate(selectedDate)}
-            </Text>
           </View>
 
           <TouchableOpacity
@@ -517,7 +506,7 @@ export default function PrayerTrackerScreen({
             accessibilityLabel="Open Travel and Excused Pause Menu"
           >
             <Ionicons
-              name="moon-outline"
+              name="options-outline"
               size={14}
               color={
                 trackerMode !== TRACKER_MODES.NORMAL
@@ -545,7 +534,7 @@ export default function PrayerTrackerScreen({
         <View style={styles.heroRow}>
           {countdown ? (
             <LinearGradient
-              colors={isDark ? ['#163B2C', '#1E543E'] : ['#064E3B', '#0E6B4E']}
+              colors={getCountdownGradientColors(countdown.diffSecs)}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.countdownPill}
@@ -630,7 +619,12 @@ export default function PrayerTrackerScreen({
         {/* 3. Card 2: PRAYER SCORE Atmospheric Gradient Scatter Card */}
         <View style={styles.card} testID="prayer-score-card">
           <View style={styles.scoreHeaderRow}>
-            <Text style={styles.scoreTitle}>PRAYER SCORE</Text>
+            <View style={styles.scoreTitleWrap}>
+              <Text style={styles.scoreTitle}>PRAYER SCORE</Text>
+              <Text style={styles.scoreDate} testID="header-date-label">
+                {formatHeaderDate(selectedDate)}
+              </Text>
+            </View>
             <View style={styles.scoreValueWrap}>
               <Text style={styles.scoreNum} testID="prayer-score-value">
                 {score.totalScore}
@@ -694,14 +688,17 @@ export default function PrayerTrackerScreen({
                   );
                   const visual = status ? STATUS_VISUALS[status] : null;
                   const isUnlogged = !status;
+                  const isFuture = isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now);
 
                   return (
                     <Pressable
                       key={`scatter-${prayer}`}
-                      style={styles.scatterCol}
+                      style={[styles.scatterCol, isFuture && styles.fardFuture]}
                       onPress={() => handleOpenLogModal(prayer)}
+                      disabled={isFuture}
                       accessibilityRole="button"
                       accessibilityLabel={`${prayer} timing dot`}
+                      accessibilityState={{ disabled: isFuture }}
                     >
                       <View
                         key={`${prayer}-${isUnlogged ? 'unlogged' : 'logged'}`}
@@ -858,14 +855,40 @@ export default function PrayerTrackerScreen({
             </TouchableOpacity>
           </View>
 
-          <View style={styles.courtyardStageWrap}>
+          <View
+            style={styles.courtyardStageWrap}
+            onLayout={(e) => {
+              const nextW = Math.round(e.nativeEvent.layout.width);
+              if (nextW > 0 && nextW !== courtyardWidth) {
+                setCourtyardWidth(nextW);
+              }
+            }}
+          >
+            {/* Monochrome base outline of the EXACT same Stage 5 courtyard */}
             <Image
-              testID="courtyard-artwork"
+              testID="courtyard-artwork-base"
               source={courtyardSource}
-              style={styles.courtyardImage}
+              style={[styles.courtyardImage, styles.courtyardImageBlueprint]}
               resizeMode="contain"
-              accessibilityLabel={`${courtyardTheme.label} courtyard stage ${courtyardStage} of 5`}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
             />
+            {/* Full-color Stage 5 overlay clipped smoothly left-to-right by stage / 5 */}
+            <View
+              testID="courtyard-reveal-clip"
+              style={[
+                styles.courtyardRevealClip,
+                { width: `${courtyardRevealPct}%` },
+              ]}
+            >
+              <Image
+                testID="courtyard-artwork"
+                source={courtyardSource}
+                style={[styles.courtyardImageOverlay, { width: courtyardWidth }]}
+                resizeMode="contain"
+                accessibilityLabel={`${courtyardTheme.label} courtyard stage ${courtyardStage} of 5`}
+              />
+            </View>
           </View>
         </View>
 
@@ -876,15 +899,18 @@ export default function PrayerTrackerScreen({
               const status = dayLog.fard?.[prayer];
               const visual = status ? STATUS_VISUALS[status] : null;
               const showSunnahBadge = hasPrayerSunnah(dayLog, prayer);
+              const isFuture = isPrayerInFuture(prayer, selectedDate, todayKey, prayerTimes, now);
 
               return (
                 <TouchableOpacity
                   key={`fard-${prayer}`}
                   testID={`fard-circle-${prayer}`}
-                  style={styles.fardCircleItem}
+                  style={[styles.fardCircleItem, isFuture && styles.fardFuture]}
                   onPress={() => handleOpenLogModal(prayer)}
+                  disabled={isFuture}
                   accessibilityRole="button"
                   accessibilityLabel={`Log ${prayer} prayer, ${visual ? visual.label : 'not logged'}`}
+                  accessibilityState={{ disabled: isFuture }}
                 >
                   <View style={styles.fardCircleWrap}>
                     <View
@@ -928,19 +954,18 @@ export default function PrayerTrackerScreen({
               style={styles.nightStripLeft}
               onPress={handleToggleWitr}
               accessibilityRole="button"
-              accessibilityLabel={`Witr prayer, ${summary.witrLogged ? 'Logged' : 'Night'}`}
+              accessibilityLabel={summary.witrLogged ? 'Witr prayer, Logged' : 'Witr prayer'}
             >
               <View>
                 <Text style={styles.nightTitle}>Witr</Text>
-                <Text
-                  style={[
-                    styles.nightStatus,
-                    summary.witrLogged && styles.nightStatusActive,
-                  ]}
-                  testID="night-status-Witr"
-                >
-                  {summary.witrLogged ? 'Logged' : 'Night'}
-                </Text>
+                {summary.witrLogged ? (
+                  <Text
+                    style={[styles.nightStatus, styles.nightStatusActive]}
+                    testID="night-status-Witr"
+                  >
+                    Logged
+                  </Text>
+                ) : null}
               </View>
               <View
                 style={[
@@ -965,19 +990,18 @@ export default function PrayerTrackerScreen({
               style={styles.nightStripRight}
               onPress={handleToggleTahajjud}
               accessibilityRole="button"
-              accessibilityLabel={`Tahajjud prayer, ${summary.tahajjudLogged ? 'Logged' : 'Night'}`}
+              accessibilityLabel={summary.tahajjudLogged ? 'Tahajjud prayer, Logged' : 'Tahajjud prayer'}
             >
               <View>
                 <Text style={styles.nightTitle}>Tahajjud</Text>
-                <Text
-                  style={[
-                    styles.nightStatus,
-                    summary.tahajjudLogged && styles.nightStatusActive,
-                  ]}
-                  testID="night-status-Tahajjud"
-                >
-                  {summary.tahajjudLogged ? 'Logged' : 'Night'}
-                </Text>
+                {summary.tahajjudLogged ? (
+                  <Text
+                    style={[styles.nightStatus, styles.nightStatusActive]}
+                    testID="night-status-Tahajjud"
+                  >
+                    Logged
+                  </Text>
+                ) : null}
               </View>
               <View
                 style={[
@@ -1043,55 +1067,29 @@ export default function PrayerTrackerScreen({
                   </TouchableOpacity>
                 </View>
 
-                {/* Rawatib Sunnah Before / After Pill Card */}
-                <View style={styles.rawatibCard}>
-                  <View style={styles.rawatibTextCol}>
-                    <Text style={styles.rawatibTitle}>Rawatib Sunnah</Text>
-                    <Text style={styles.rawatibSubtitle}>Optional before or after</Text>
-                  </View>
-
-                  <View style={styles.rawatibPillsRow}>
-                    <TouchableOpacity
-                      testID="rawatib-before-btn"
-                      style={[
-                        styles.rawatibPill,
-                        activeBeforeLogged && styles.rawatibPillActive,
-                      ]}
-                      onPress={() => handleToggleRawatib('before')}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: activeBeforeLogged }}
-                    >
-                      <Text
-                        style={[
-                          styles.rawatibPillText,
-                          activeBeforeLogged && styles.rawatibPillTextActive,
-                        ]}
-                      >
-                        Before
+                {/* Simplified Sunnah Prayers Toggle Row (hidden for Asr) */}
+                {activeSunnahMeta ? (
+                  <View style={styles.rawatibCard} testID="sunnah-prayer-row">
+                    <View style={styles.rawatibTextCol}>
+                      <Text style={styles.rawatibTitle}>Sunnah Prayers</Text>
+                      <Text style={styles.rawatibSubtitle} testID="sunnah-prayer-subtitle">
+                        {activeSunnahMeta.label}
                       </Text>
-                    </TouchableOpacity>
+                    </View>
 
-                    <TouchableOpacity
-                      testID="rawatib-after-btn"
-                      style={[
-                        styles.rawatibPill,
-                        activeAfterLogged && styles.rawatibPillActive,
-                      ]}
-                      onPress={() => handleToggleRawatib('after')}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: activeAfterLogged }}
-                    >
-                      <Text
-                        style={[
-                          styles.rawatibPillText,
-                          activeAfterLogged && styles.rawatibPillTextActive,
-                        ]}
-                      >
-                        After
-                      </Text>
-                    </TouchableOpacity>
+                    <Switch
+                      testID="sunnah-prayer-toggle"
+                      value={activeSunnahLogged}
+                      onValueChange={handleToggleSunnahPrayer}
+                      trackColor={{
+                        false: isDark ? '#2A2F35' : '#DCE2DC',
+                        true: isDark ? '#55BF83' : '#0E6B4E',
+                      }}
+                      thumbColor="#FFFFFF"
+                      accessibilityLabel={`Toggle Sunnah Prayers (${activeSunnahMeta.label})`}
+                    />
                   </View>
-                </View>
+                ) : null}
 
                 {/* 2x3 Status Card Grid */}
                 <View style={styles.statusGrid}>
@@ -1187,7 +1185,7 @@ export default function PrayerTrackerScreen({
                       accessibilityRole="button"
                     >
                       <View style={[styles.optionIconCircle, { backgroundColor: '#6B7280' }]}>
-                        <Ionicons name="moon-outline" size={18} color="#FFFFFF" />
+                        <Ionicons name="shield-checkmark-outline" size={18} color="#FFFFFF" />
                       </View>
                       <View style={styles.optionTextCol}>
                         <Text style={styles.optionTitle}>Exempt</Text>
@@ -1678,12 +1676,23 @@ const createStyles = (isDark) => {
       alignItems: 'center',
       justifyContent: 'space-between',
     },
+    scoreTitleWrap: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 8,
+    },
     scoreTitle: {
       fontFamily: 'Syne-Bold',
       fontSize: 11.5,
       color: inkMuted,
       letterSpacing: 0.9,
       textTransform: 'uppercase',
+    },
+    scoreDate: {
+      fontFamily: 'Syne-Regular',
+      fontSize: 11.5,
+      color: inkMuted,
+      opacity: 0.85,
     },
     scoreValueWrap: {
       flexDirection: 'row',
@@ -1935,9 +1944,25 @@ const createStyles = (isDark) => {
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: cardBg,
+      position: 'relative',
+      overflow: 'hidden',
     },
     courtyardImage: {
       width: '96%',
+      height: 160,
+    },
+    courtyardImageBlueprint: {
+      opacity: 0.2,
+    },
+    courtyardRevealClip: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      overflow: 'hidden',
+      justifyContent: 'center',
+    },
+    courtyardImageOverlay: {
       height: 160,
     },
 
@@ -1959,6 +1984,9 @@ const createStyles = (isDark) => {
       flex: 1,
       alignItems: 'center',
       gap: 6,
+    },
+    fardFuture: {
+      opacity: 0.4,
     },
     fardCircleWrap: {
       position: 'relative',

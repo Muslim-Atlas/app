@@ -116,7 +116,7 @@ describe('PrayerTrackerScreen', () => {
 
   it('renders Stitch 1:1 layout: header, countdown pill, golden streak card, 110 / 100 scatter card, 5-day water bowls, courtyard artwork, and fard + night card', () => {
     const now = new Date(2026, 11, 27, 12, 48, 38); // Asr starts in ~01:14:22
-    const { getByText, getByTestId } = render(<PrayerTrackerScreen now={now} />);
+    const { getByText, getByTestId, queryByTestId, queryByText } = render(<PrayerTrackerScreen now={now} />);
 
     expect(getByText('Prayer Tracker')).toBeTruthy();
     expect(getByTestId('tracker-mode-label').props.children).toBe('Mode');
@@ -126,6 +126,7 @@ describe('PrayerTrackerScreen', () => {
     expect(getByTestId('streak-progress-dots')).toBeTruthy();
 
     expect(getByTestId('prayer-score-card')).toBeTruthy();
+    expect(within(getByTestId('prayer-score-card')).getByTestId('header-date-label')).toBeTruthy();
     expect(getByTestId('prayer-score-value').props.children).toBe(110);
     expect(getByText(' / 100')).toBeTruthy();
     ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].forEach((prayer) => {
@@ -143,11 +144,13 @@ describe('PrayerTrackerScreen', () => {
     expect(getByTestId('water-bowl-2026-12-27')).toBeTruthy();
     expect(getByTestId('courtyard-card')).toBeTruthy();
     expect(getByTestId('courtyard-artwork')).toBeTruthy();
+    expect(getByTestId('courtyard-reveal-clip')).toBeTruthy();
     expect(getByTestId('courtyard-theme-pill')).toBeTruthy();
 
-    // Night strip Witr & Tahajjud
+    // Witr & Tahajjud strip: "Night" removed, only shows "Logged" when logged
     expect(getByTestId('night-status-Witr').props.children).toBe('Logged');
-    expect(getByTestId('night-status-Tahajjud').props.children).toBe('Night');
+    expect(queryByTestId('night-status-Tahajjud')).toBeNull();
+    expect(queryByText('Night')).toBeNull();
     expect(lightTheme.brandEmerald).toBe('#0E8953');
   });
 
@@ -170,37 +173,46 @@ describe('PrayerTrackerScreen', () => {
     );
   });
 
-  it('opens Modal 1 (Log Prayer), toggles Rawatib Before/After, logs direct statuses, and opens Modal 2 (Hour:Minute drum picker)', async () => {
-    const now = new Date(2026, 11, 27, 12, 48, 0);
-    const { getByTestId } = render(<PrayerTrackerScreen now={now} />);
+  it('blocks logging future prayers before their start time', () => {
+    const now = new Date(2026, 11, 27, 12, 48, 0); // Before Asr (14:03)
+    const { getByTestId, queryByTestId } = render(<PrayerTrackerScreen now={now} />);
 
-    // Tap Asr circle -> opens Modal 1
+    expect(getByTestId('fard-circle-Asr').props.accessibilityState?.disabled).toBe(true);
+    fireEvent.press(getByTestId('fard-circle-Asr'));
+    expect(queryByTestId('log-prayer-modal')).toBeNull();
+  });
+
+  it('opens Modal 1 (Log Prayer), hides Sunnah row for Asr, shows simplified Sunnah labels, and opens Modal 2 (Hour:Minute drum picker)', async () => {
+    const now = new Date(2026, 11, 27, 14, 15, 0); // After Asr start (14:03)
+    const { getByTestId, queryByTestId } = render(<PrayerTrackerScreen now={now} />);
+
+    // Tap Fajr -> simplified Sunnah label "2 before"
+    fireEvent.press(getByTestId('fard-circle-Fajr'));
+    expect(getByTestId('sunnah-prayer-subtitle').props.children).toBe('2 before');
+    fireEvent.press(getByTestId('log-modal-close'));
+
+    // Tap Dhuhr -> simplified Sunnah label "4 before · 2 after"
+    fireEvent.press(getByTestId('fard-circle-Dhuhr'));
+    expect(getByTestId('sunnah-prayer-subtitle').props.children).toBe('4 before · 2 after');
+    fireEvent.press(getByTestId('log-modal-close'));
+
+    // Tap Asr circle -> opens Modal 1, Sunnah Prayers row is HIDDEN
     fireEvent.press(getByTestId('fard-circle-Asr'));
     expect(getByTestId('log-prayer-modal')).toBeTruthy();
     expect(getByTestId('log-modal-title').props.children).toBe('Log Asr');
     expect(getByTestId('log-modal-window').props.children).toBe('Window · 14:03 - 15:49');
-
-    // Toggle Rawatib Before
-    await act(async () => {
-      fireEvent.press(getByTestId('rawatib-before-btn'));
-    });
-    expect(mockSetPrayerStatus).toHaveBeenCalledWith(
-      '2026-12-27',
-      'sunnah',
-      'AsrBefore',
-      PRAYER_STATUSES.ON_TIME
-    );
+    expect(queryByTestId('sunnah-prayer-row')).toBeNull();
 
     // Tap On Time -> transitions to Modal 2 Hour:Minute Drum Picker
     fireEvent.press(getByTestId('log-option-ontime'));
     expect(getByTestId('ontime-drum-modal')).toBeTruthy();
     expect(getByTestId('ontime-picker-title').props.children).toBe('When did you pray Asr?');
     expect(within(getByTestId('drum-hour-curr')).getByText('14')).toBeTruthy();
-    expect(within(getByTestId('drum-min-curr')).getByText('03')).toBeTruthy();
+    expect(within(getByTestId('drum-min-curr')).getByText('10')).toBeTruthy();
 
-    // Step minutes +5 -> 14:08, then Log Prayer
+    // Step minutes +5 -> 14:15, then Log Prayer
     fireEvent.press(getByTestId('drum-min-next'));
-    expect(within(getByTestId('drum-min-curr')).getByText('08')).toBeTruthy();
+    expect(within(getByTestId('drum-min-curr')).getByText('15')).toBeTruthy();
     await act(async () => {
       fireEvent.press(getByTestId('ontime-confirm-btn'));
     });
@@ -210,7 +222,7 @@ describe('PrayerTrackerScreen', () => {
       'Asr',
       PRAYER_STATUSES.ON_TIME,
       TIMING_ZONES.EARLY,
-      '14:08'
+      '14:15'
     );
 
     // Re-open Asr -> On Time -> "I don't remember" logs On Time with null timestamp
