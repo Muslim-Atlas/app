@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, waitFor, act } from '@testing-library/react-native';
+import { Vibration } from 'react-native';
+import { render, waitFor, act, fireEvent } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import QiblaScreen from '../../src/screens/QiblaScreen';
@@ -35,6 +36,24 @@ jest.mock('expo-linear-gradient', () => {
   };
 });
 
+jest.mock('@rnmapbox/maps', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const MockComp = ({ children, ...props }) => React.createElement(View, props, children);
+  return {
+    __esModule: true,
+    default: {
+      MapView: MockComp,
+      Camera: MockComp,
+      ShapeSource: MockComp,
+      LineLayer: MockComp,
+      FillLayer: MockComp,
+      MarkerView: MockComp,
+      StyleURL: { Light: 'mapbox://light', Dark: 'mapbox://dark' },
+    },
+  };
+});
+
 let headingCallback = null;
 const mockRemove = jest.fn();
 
@@ -63,13 +82,20 @@ const renderQibla = (mode = 'light', overrides = {}) => {
   );
 };
 
-describe('QiblaScreen (MA-3)', () => {
+describe('QiblaScreen (MA-3 & MA-36)', () => {
+  let vibrateSpy;
+
   beforeEach(() => {
     jest.clearAllMocks();
     headingCallback = null;
+    vibrateSpy = jest.spyOn(Vibration, 'vibrate').mockImplementation(() => {});
   });
 
-  it('renders bearing pill, location name, and never uses the word GPS', async () => {
+  afterEach(() => {
+    vibrateSpy.mockRestore();
+  });
+
+  it('renders bearing pill, location subtitle, distance to Makkah, 2-segment switcher, and NO stubbed AR tab', async () => {
     const { getByTestId, queryByText } = renderQibla('light');
 
     await waitFor(() => {
@@ -77,11 +103,15 @@ describe('QiblaScreen (MA-3)', () => {
     });
 
     expect(getByTestId('qibla-bearing-pill').props.children).toBe('119° SE');
-    expect(getByTestId('qibla-location-name').props.children).toBe('London');
+    expect(getByTestId('qibla-location-name').props.children).toBe('London · Your Location');
+    expect(getByTestId('qibla-distance-text')).toBeTruthy();
+    expect(getByTestId('qibla-mode-compass')).toBeTruthy();
+    expect(getByTestId('qibla-mode-map')).toBeTruthy();
+    expect(queryByText('AR')).toBeNull();
     expect(queryByText(/GPS/i)).toBeNull();
   });
 
-  it('shows aligned cue when heading matches Qibla bearing within tolerance', async () => {
+  it('shows aligned cue and triggers haptic lock once when entering alignment', async () => {
     const { getByTestId, getByText } = renderQibla('light');
 
     await waitFor(() => {
@@ -89,16 +119,27 @@ describe('QiblaScreen (MA-3)', () => {
     });
 
     await act(async () => {
+      headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 3 });
+    });
+    expect(vibrateSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
       headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
     });
 
     expect(getByTestId('qibla-cue-pill')).toBeTruthy();
-    expect(getByText('Aligned with Qibla')).toBeTruthy();
-    expect(getByTestId('qibla-accuracy-badge')).toBeTruthy();
-    expect(getByText('High Accuracy')).toBeTruthy();
+    expect(getByText('Aligned with Qibla ✓')).toBeTruthy();
+    expect(getByTestId('qibla-bearing-pill').props.children).toBe('You are facing Makkah! ✓');
+    expect(vibrateSpy).toHaveBeenCalledTimes(1);
+
+    // Staying aligned should not spam haptics
+    await act(async () => {
+      headingCallback({ trueHeading: 120, magHeading: 120, accuracy: 3 });
+    });
+    expect(vibrateSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('shows turn right / turn left cues and non-blocking calibration tip when accuracy <= 1', async () => {
+  it('shows turn right / turn left cues and opens Calibration Modal with live accuracy status', async () => {
     const { getByTestId, getByText } = renderQibla('dark');
 
     await waitFor(() => {
@@ -109,14 +150,38 @@ describe('QiblaScreen (MA-3)', () => {
       headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 1 });
     });
 
-    expect(getByText('Turn right 29°')).toBeTruthy();
-    expect(getByTestId('qibla-calibration-tip')).toBeTruthy();
+    expect(getByText('Slowly turn right →')).toBeTruthy();
+
+    fireEvent.press(getByTestId('qibla-calibrate-btn'));
+    expect(getByTestId('qibla-calibration-modal')).toBeTruthy();
+    expect(getByText('Fix Compass Accuracy')).toBeTruthy();
+    expect(getByText('Low Accuracy')).toBeTruthy();
 
     await act(async () => {
-      headingCallback({ trueHeading: 150, magHeading: 150, accuracy: 2 });
+      headingCallback({ trueHeading: 150, magHeading: 150, accuracy: 3 });
     });
 
-    expect(getByText('Turn left 31°')).toBeTruthy();
+    expect(getByText('High Accuracy')).toBeTruthy();
+
+    fireEvent.press(getByTestId('qibla-calibration-done-btn'));
+    expect(getByText('Slowly turn left ←')).toBeTruthy();
+  });
+
+  it('switches to Map mode (MA-36) and switches back via floating compass button', async () => {
+    const { getByTestId, getByText } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(getByTestId('qibla-mode-map')).toBeTruthy();
+    });
+
+    fireEvent.press(getByTestId('qibla-mode-map'));
+
+    expect(getByTestId('qibla-map-container')).toBeTruthy();
+    expect(getByText('Qibla Map')).toBeTruthy();
+    expect(getByTestId('qibla-map-card')).toBeTruthy();
+
+    fireEvent.press(getByTestId('qibla-map-to-compass-btn'));
+    expect(getByTestId('qibla-compass-needle')).toBeTruthy();
   });
 
   it('shows graceful fallback banner when compass sensor is unavailable', async () => {

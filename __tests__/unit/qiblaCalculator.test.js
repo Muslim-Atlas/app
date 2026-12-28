@@ -1,5 +1,10 @@
 import {
+  KAABA_LATITUDE,
+  KAABA_LONGITUDE,
+  calculateDistanceToKaabaKm,
   calculateQiblaBearing,
+  computeFacingBeamPolygon,
+  computeGeodesicPath,
   getAlignmentStatus,
   getShortestAngleDelta,
 } from '../../src/utils/qiblaCalculator';
@@ -77,5 +82,53 @@ describe('getAlignmentStatus', () => {
 
   it.each([Number.NaN, -1, 181])('rejects invalid alignment tolerance %s', (tolerance) => {
     expect(() => getAlignmentStatus(100, 100, tolerance)).toThrow(RangeError);
+  });
+});
+
+describe('calculateDistanceToKaabaKm', () => {
+  it('returns ~4,782 km from London to Makkah', () => {
+    const distance = calculateDistanceToKaabaKm(51.5074, -0.1278);
+    expect(distance).toBeGreaterThan(4750);
+    expect(distance).toBeLessThan(4820);
+  });
+
+  it('returns 0 at the exact Kaaba coordinates', () => {
+    expect(calculateDistanceToKaabaKm(KAABA_LATITUDE, KAABA_LONGITUDE)).toBeCloseTo(0, 5);
+  });
+
+  it('rejects invalid coordinates', () => {
+    expect(() => calculateDistanceToKaabaKm(95, 0)).toThrow(RangeError);
+    expect(() => calculateDistanceToKaabaKm(0, 200)).toThrow(RangeError);
+  });
+});
+
+describe('computeGeodesicPath', () => {
+  it('returns segments + 1 GeoJSON [lng, lat] coordinates starting at origin and ending at Kaaba', () => {
+    const coords = computeGeodesicPath(51.5074, -0.1278, KAABA_LATITUDE, KAABA_LONGITUDE, 24);
+    expect(coords).toHaveLength(25);
+    expect(coords[0][0]).toBeCloseTo(-0.1278, 3);
+    expect(coords[0][1]).toBeCloseTo(51.5074, 3);
+    expect(coords[24][0]).toBeCloseTo(KAABA_LONGITUDE, 3);
+    expect(coords[24][1]).toBeCloseTo(KAABA_LATITUDE, 3);
+  });
+
+  it('rejects invalid coordinates', () => {
+    expect(() => computeGeodesicPath(95, 0, KAABA_LATITUDE, KAABA_LONGITUDE)).toThrow(RangeError);
+  });
+});
+
+describe('computeFacingBeamPolygon', () => {
+  it('returns a closed GeoJSON Polygon Feature originating at the user location', () => {
+    const feature = computeFacingBeamPolygon(51.5074, -0.1278, 118, 1200, 12);
+    expect(feature.type).toBe('Feature');
+    expect(feature.geometry.type).toBe('Polygon');
+    const ring = feature.geometry.coordinates[0];
+    expect(ring.length).toBeGreaterThanOrEqual(4);
+    expect(ring[0]).toEqual([-0.1278, 51.5074]);
+    expect(ring[ring.length - 1]).toEqual([-0.1278, 51.5074]);
+  });
+
+  it('rejects non-finite heading', () => {
+    expect(() => computeFacingBeamPolygon(51.5074, -0.1278, Number.NaN)).toThrow(RangeError);
   });
 });
