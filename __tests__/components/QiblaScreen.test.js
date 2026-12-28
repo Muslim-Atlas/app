@@ -180,11 +180,68 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByText('Qibla Map')).toBeTruthy();
     expect(getByTestId('qibla-map-card')).toBeTruthy();
 
+    const mapView = getByTestId('qibla-mapbox-view');
+    expect(mapView.props.logoEnabled).toBe(true);
+    expect(mapView.props.attributionEnabled).toBe(true);
+
     fireEvent.press(getByTestId('qibla-map-to-compass-btn'));
     expect(getByTestId('qibla-compass-needle')).toBeTruthy();
   });
 
-  it('shows graceful fallback banner when compass sensor is unavailable', async () => {
+  it('does not trigger alignment haptics when screen is blurred', async () => {
+    const listeners = {};
+    const navigation = {
+      canGoBack: jest.fn(() => true),
+      goBack: jest.fn(),
+      isFocused: jest.fn(() => true),
+      addListener: jest.fn((event, cb) => {
+        listeners[event] = cb;
+        return jest.fn();
+      }),
+    };
+
+    AsyncStorage.getItem.mockResolvedValue('light');
+    render(
+      <ThemeProvider>
+        <MosqueContext.Provider
+          value={{
+            userLocation: { coords: { latitude: 51.5074, longitude: -0.1278 } },
+            userLocationName: 'London',
+          }}
+        >
+          <QiblaScreen navigation={navigation} />
+        </MosqueContext.Provider>
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(headingCallback).not.toBeNull();
+    });
+
+    await act(async () => {
+      listeners.blur?.();
+    });
+
+    await act(async () => {
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+    });
+
+    expect(vibrateSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows Waiting for Compass and Sensor Unavailable accurately in calibration modal', async () => {
+    const { getByTestId, getByText, queryByText } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(getByTestId('qibla-calibrate-btn')).toBeTruthy();
+    });
+
+    fireEvent.press(getByTestId('qibla-calibrate-btn'));
+    expect(getByText('Waiting for Compass…')).toBeTruthy();
+    expect(queryByText('High Accuracy')).toBeNull();
+  });
+
+  it('shows graceful fallback banner and Sensor Unavailable in modal when compass sensor is unavailable', async () => {
     Location.watchHeadingAsync.mockRejectedValueOnce(new Error('Sensor unavailable'));
 
     const { getByTestId, getByText } = renderQibla('light');
@@ -194,6 +251,9 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     });
 
     expect(getByText('Face 119° SE manually')).toBeTruthy();
+
+    fireEvent.press(getByTestId('qibla-calibrate-btn'));
+    expect(getByText('Sensor Unavailable')).toBeTruthy();
   });
 
   it('cleans up heading subscription on unmount', async () => {

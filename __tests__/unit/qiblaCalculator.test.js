@@ -112,6 +112,15 @@ describe('computeGeodesicPath', () => {
     expect(coords[24][1]).toBeCloseTo(KAABA_LATITUDE, 3);
   });
 
+  it('preserves longitude continuity across the International Date Line from Honolulu to Makkah', () => {
+    const coords = computeGeodesicPath(21.3099, -157.8581, KAABA_LATITUDE, KAABA_LONGITUDE, 48);
+    expect(coords).toHaveLength(49);
+    for (let i = 1; i < coords.length; i += 1) {
+      const jump = Math.abs(coords[i][0] - coords[i - 1][0]);
+      expect(jump).toBeLessThanOrEqual(20);
+    }
+  });
+
   it('rejects invalid coordinates', () => {
     expect(() => computeGeodesicPath(95, 0, KAABA_LATITUDE, KAABA_LONGITUDE)).toThrow(RangeError);
   });
@@ -126,6 +135,15 @@ describe('computeFacingBeamPolygon', () => {
     expect(ring.length).toBeGreaterThanOrEqual(4);
     expect(ring[0]).toEqual([-0.1278, 51.5074]);
     expect(ring[ring.length - 1]).toEqual([-0.1278, 51.5074]);
+  });
+
+  it('handles International Date Line crossings without large longitude jumps', () => {
+    const feature = computeFacingBeamPolygon(-18.1248, 178.4501, 90, 2400, 12);
+    const ring = feature.geometry.coordinates[0];
+    for (let i = 1; i < ring.length; i += 1) {
+      const jump = Math.abs(ring[i][0] - ring[i - 1][0]);
+      expect(jump).toBeLessThan(40);
+    }
   });
 
   it('rejects non-finite heading', () => {

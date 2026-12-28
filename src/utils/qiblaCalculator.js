@@ -79,9 +79,21 @@ export function calculateDistanceToKaabaKm(latitude, longitude) {
   return EARTH_RADIUS_KM * c;
 }
 
+function unwrapLongitude(lng, referenceLng) {
+  let adjusted = lng;
+  while (adjusted - referenceLng > 180) {
+    adjusted -= 360;
+  }
+  while (adjusted - referenceLng < -180) {
+    adjusted += 360;
+  }
+  return adjusted;
+}
+
 /**
  * Computes GeoJSON [lng, lat] coordinates along the great-circle geodesic arc
- * between (lat1, lng1) and (lat2, lng2).
+ * between (lat1, lng1) and (lat2, lng2), preserving longitude continuity across
+ * the International Date Line (±180°).
  */
 export function computeGeodesicPath(lat1, lng1, lat2, lng2, segments = 48) {
   assertValidCoordinates(lat1, lng1);
@@ -106,6 +118,7 @@ export function computeGeodesicPath(lat1, lng1, lat2, lng2, segments = 48) {
   const omega = Math.acos(dot);
 
   const coords = [];
+  let prevLng = lng1;
   for (let i = 0; i <= safeSegments; i += 1) {
     const f = i / safeSegments;
     let x;
@@ -126,7 +139,9 @@ export function computeGeodesicPath(lat1, lng1, lat2, lng2, segments = 48) {
     }
 
     const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * RAD_TO_DEG;
-    const lng = Math.atan2(y, x) * RAD_TO_DEG;
+    const rawLng = Math.atan2(y, x) * RAD_TO_DEG;
+    const lng = i === 0 ? rawLng : unwrapLongitude(rawLng, prevLng);
+    prevLng = lng;
     coords.push([lng, lat]);
   }
 
@@ -178,7 +193,8 @@ export function computeFacingBeamPolygon(
   const ring = [[lng, lat]];
   for (let i = 0; i <= arcSteps; i += 1) {
     const angle = headingDeg - safeHalfAngle + (2 * safeHalfAngle * i) / arcSteps;
-    ring.push(destinationPoint(lat, lng, angle, safeDistance));
+    const [destLng, destLat] = destinationPoint(lat, lng, angle, safeDistance);
+    ring.push([unwrapLongitude(destLng, lng), destLat]);
   }
   ring.push([lng, lat]);
 

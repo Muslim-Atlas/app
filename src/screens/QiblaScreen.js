@@ -84,6 +84,9 @@ export default function QiblaScreen({ navigation }) {
   const [accuracy, setAccuracy] = useState(null);
   const [sensorUnavailable, setSensorUnavailable] = useState(false);
   const [calibrationVisible, setCalibrationVisible] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(() => (
+    typeof navigation?.isFocused === 'function' ? navigation.isFocused() : true
+  ));
 
   const dialRotation = useRef(new Animated.Value(0)).current;
   const lastDialRotationRef = useRef(0);
@@ -182,13 +185,38 @@ export default function QiblaScreen({ navigation }) {
     };
   }, []);
 
-  // Trigger a single crisp haptic pulse on unaligned -> aligned transition.
+  // Track navigation focus so haptics never fire while another tab/screen is active.
   useEffect(() => {
+    if (typeof navigation?.addListener !== 'function') {
+      setIsScreenFocused(true);
+      return undefined;
+    }
+
+    const unsubFocus = navigation.addListener('focus', () => {
+      setIsScreenFocused(true);
+    });
+    const unsubBlur = navigation.addListener('blur', () => {
+      setIsScreenFocused(false);
+      wasAlignedRef.current = false;
+    });
+
+    return () => {
+      unsubFocus?.();
+      unsubBlur?.();
+    };
+  }, [navigation]);
+
+  // Trigger a single crisp haptic pulse on unaligned -> aligned transition while focused.
+  useEffect(() => {
+    if (!isScreenFocused) {
+      wasAlignedRef.current = false;
+      return;
+    }
     if (isAligned && !wasAlignedRef.current) {
       triggerAlignmentHaptic();
     }
     wasAlignedRef.current = isAligned;
-  }, [isAligned]);
+  }, [isAligned, isScreenFocused]);
 
   // Smooth shortest-path rotation for the compass rose (-heading).
   useEffect(() => {
@@ -281,11 +309,19 @@ export default function QiblaScreen({ navigation }) {
   }, [hasLocation, latitude, longitude, heading, distanceToKaabaKm]);
 
   const mapCameraBounds = useMemo(() => {
-    if (!hasLocation) return null;
-    const minLat = Math.min(latitude, KAABA_LATITUDE);
-    const maxLat = Math.max(latitude, KAABA_LATITUDE);
-    const minLng = Math.min(longitude, KAABA_LONGITUDE);
-    const maxLng = Math.max(longitude, KAABA_LONGITUDE);
+    const coords = geodesicGeoJson?.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length === 0) return null;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    for (let i = 0; i < coords.length; i += 1) {
+      const [ptLng, ptLat] = coords[i];
+      if (ptLat < minLat) minLat = ptLat;
+      if (ptLat > maxLat) maxLat = ptLat;
+      if (ptLng < minLng) minLng = ptLng;
+      if (ptLng > maxLng) maxLng = ptLng;
+    }
     return {
       ne: [maxLng, maxLat],
       sw: [minLng, minLat],
@@ -294,7 +330,7 @@ export default function QiblaScreen({ navigation }) {
       paddingLeft: 44,
       paddingRight: 44,
     };
-  }, [hasLocation, latitude, longitude]);
+  }, [geodesicGeoJson]);
 
   let cueText = 'Hold phone flat in front of you';
   if (sensorUnavailable) {
@@ -501,11 +537,14 @@ export default function QiblaScreen({ navigation }) {
       <View testID="qibla-map-container" style={styles.mapRoot}>
         {canRenderMapbox && hasLocation ? (
           <Mapbox.MapView
+            testID="qibla-mapbox-view"
             style={StyleSheet.absoluteFill}
             styleURL={mapStyleUrl}
             compassEnabled={false}
-            logoEnabled={false}
-            attributionEnabled={false}
+            logoEnabled
+            logoPosition={{ bottom: 236, left: 20 }}
+            attributionEnabled
+            attributionPosition={{ bottom: 236, right: 20 }}
           >
             {mapCameraBounds && (
               <Mapbox.Camera
@@ -1121,42 +1160,58 @@ export default function QiblaScreen({ navigation }) {
             </View>
 
             {/* Live Accuracy Status Pill */}
-            <View
-              testID="qibla-accuracy-badge"
-              style={[
-                styles.modalAccuracyPill,
-                {
-                  backgroundColor: needsCalibration
-                    ? (isDark ? '#3F2D12' : '#FEF3C7')
-                    : (isDark ? 'rgba(85,191,131,0.16)' : '#DCFCE7'),
-                  borderColor: needsCalibration
-                    ? (isDark ? '#92400E' : '#F59E0B')
-                    : (isDark ? 'rgba(85,191,131,0.35)' : '#BBF7D0'),
-                },
-              ]}
-            >
-              <Ionicons
-                name={needsCalibration ? 'alert-circle' : 'checkmark-circle'}
-                size={16}
-                color={
-                  needsCalibration
-                    ? (isDark ? '#FBBF24' : '#B45309')
-                    : (isDark ? '#55BF83' : '#0E6B4E')
-                }
-              />
-              <Text
-                style={[
-                  styles.modalAccuracyText,
-                  {
-                    color: needsCalibration
-                      ? (isDark ? '#FDE68A' : '#92400E')
-                      : (isDark ? '#55BF83' : '#0E6B4E'),
-                  },
-                ]}
-              >
-                {needsCalibration ? 'Low Accuracy' : 'High Accuracy'}
-              </Text>
-            </View>
+            {(() => {
+              const isHighAccuracy = !sensorUnavailable && accuracy !== null && accuracy > 1;
+              const isWaiting = !sensorUnavailable && accuracy === null;
+              let accuracyLabel = 'Low Accuracy';
+              if (sensorUnavailable) {
+                accuracyLabel = 'Sensor Unavailable';
+              } else if (isWaiting) {
+                accuracyLabel = 'Waiting for Compass…';
+              } else if (isHighAccuracy) {
+                accuracyLabel = 'High Accuracy';
+              }
+
+              const isWarning = sensorUnavailable || needsCalibration;
+              const pillBg = isWarning
+                ? (isDark ? '#3F2D12' : '#FEF3C7')
+                : isWaiting
+                  ? (isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6')
+                  : (isDark ? 'rgba(85,191,131,0.16)' : '#DCFCE7');
+              const pillBorder = isWarning
+                ? (isDark ? '#92400E' : '#F59E0B')
+                : isWaiting
+                  ? (isDark ? 'rgba(255,255,255,0.16)' : '#D1D5DB')
+                  : (isDark ? 'rgba(85,191,131,0.35)' : '#BBF7D0');
+              const pillColor = isWarning
+                ? (isDark ? '#FDE68A' : '#92400E')
+                : isWaiting
+                  ? headerSubColor
+                  : (isDark ? '#55BF83' : '#0E6B4E');
+              const iconName = isWarning
+                ? 'alert-circle'
+                : isWaiting
+                  ? 'time-outline'
+                  : 'checkmark-circle';
+
+              return (
+                <View
+                  testID="qibla-accuracy-badge"
+                  style={[
+                    styles.modalAccuracyPill,
+                    {
+                      backgroundColor: pillBg,
+                      borderColor: pillBorder,
+                    },
+                  ]}
+                >
+                  <Ionicons name={iconName} size={16} color={pillColor} />
+                  <Text style={[styles.modalAccuracyText, { color: pillColor }]}>
+                    {accuracyLabel}
+                  </Text>
+                </View>
+              );
+            })()}
 
             {/* Step 01 */}
             <View style={styles.modalStepRow}>
