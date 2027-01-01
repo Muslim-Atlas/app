@@ -95,7 +95,7 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     vibrateSpy.mockRestore();
   });
 
-  it('renders bearing pill, location subtitle, distance to Makkah, 2-segment switcher, and NO stubbed AR tab', async () => {
+  it('renders bearing pill, location subtitle, distance, live accuracy card, animated diagram, and NO stubbed AR tab or Needle drifting copy', async () => {
     const { getByTestId, queryByText } = renderQibla('light');
 
     await waitFor(() => {
@@ -107,7 +107,10 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByTestId('qibla-distance-text')).toBeTruthy();
     expect(getByTestId('qibla-mode-compass')).toBeTruthy();
     expect(getByTestId('qibla-mode-map')).toBeTruthy();
+    expect(getByTestId('hold-flat-illustration')).toBeTruthy();
+    expect(getByTestId('qibla-accuracy-card-title').props.children).toBe('Compass Accuracy: Checking…');
     expect(queryByText('AR')).toBeNull();
+    expect(queryByText(/Needle drifting/i)).toBeNull();
     expect(queryByText(/GPS/i)).toBeNull();
   });
 
@@ -151,9 +154,12 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     });
 
     expect(getByText('Slowly turn right →')).toBeTruthy();
+    expect(getByTestId('qibla-accuracy-card-title').props.children).toBe('Compass Accuracy: Low');
 
     fireEvent.press(getByTestId('qibla-calibrate-btn'));
     expect(getByTestId('qibla-calibration-modal')).toBeTruthy();
+    expect(getByTestId('figure-eight-illustration')).toBeTruthy();
+    expect(getByTestId('hold-flat-illustration-modal')).toBeTruthy();
     expect(getByText('Fix Compass Accuracy')).toBeTruthy();
     expect(getByText('Low Accuracy')).toBeTruthy();
 
@@ -162,16 +168,21 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     });
 
     expect(getByText('High Accuracy')).toBeTruthy();
+    expect(getByTestId('qibla-accuracy-card-title').props.children).toBe('Compass Accuracy: High');
 
     fireEvent.press(getByTestId('qibla-calibration-done-btn'));
     expect(getByText('Slowly turn left ←')).toBeTruthy();
   });
 
-  it('switches to Map mode (MA-36) and switches back via floating compass button', async () => {
+  it('switches to Map mode (MA-36) with unified cue pill, accuracy card, blue facing line, and switches back', async () => {
     const { getByTestId, getByText } = renderQibla('light');
 
     await waitFor(() => {
-      expect(getByTestId('qibla-mode-map')).toBeTruthy();
+      expect(headingCallback).not.toBeNull();
+    });
+
+    await act(async () => {
+      headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 3 });
     });
 
     fireEvent.press(getByTestId('qibla-mode-map'));
@@ -179,6 +190,10 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByTestId('qibla-map-container')).toBeTruthy();
     expect(getByText('Qibla Map')).toBeTruthy();
     expect(getByTestId('qibla-map-card')).toBeTruthy();
+    expect(getByTestId('qibla-cue-pill')).toBeTruthy();
+    expect(getByText('Slowly turn right →')).toBeTruthy();
+    expect(getByTestId('qibla-accuracy-card')).toBeTruthy();
+    expect(getByTestId('qibla-facing-line')).toBeTruthy();
 
     const mapView = getByTestId('qibla-mapbox-view');
     expect(mapView.props.logoEnabled).toBe(true);

@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Easing,
   Modal,
   Platform,
   Pressable,
@@ -23,6 +24,7 @@ import {
   calculateDistanceToKaabaKm,
   calculateQiblaBearing,
   computeFacingBeamPolygon,
+  computeFacingLinePath,
   computeGeodesicPath,
   getAlignmentStatus,
   getShortestAngleDelta,
@@ -41,6 +43,8 @@ const CARDINAL_LABELS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const DIAL_SIZE = 248;
 const DIAL_CENTER = DIAL_SIZE / 2;
 const TICK_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
+const HEADING_EMA_ALPHA = 0.22;
+const HEADING_NOISE_THRESHOLD_DEG = 0.7;
 
 function getCardinalDirection(degrees) {
   const normalized = ((degrees % 360) + 360) % 360;
@@ -74,6 +78,159 @@ function triggerAlignmentHaptic() {
   }
 }
 
+/**
+ * Animated silhouette of a person holding a phone flat in front of them
+ * over subtle emerald level dashes.
+ */
+function HoldPhoneFlatIllustration({ isDark, compact = false }) {
+  const tiltAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(tiltAnim, {
+          toValue: 1,
+          duration: 1100,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.delay(500),
+        Animated.timing(tiltAnim, {
+          toValue: 0,
+          duration: 1100,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.delay(400),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [tiltAnim]);
+
+  const phoneTransform = {
+    transform: [
+      {
+        translateY: tiltAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [-2.5, 0.5],
+        }),
+      },
+      {
+        rotate: tiltAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['-16deg', '0deg'],
+        }),
+      },
+    ],
+  };
+
+  const headColor = isDark ? '#FAF9F6' : '#0B2E20';
+  const bodyColor = isDark ? '#A4ABA5' : '#3E4A41';
+  const phoneFill = isDark ? '#191C1F' : '#FFFFFF';
+  const phoneStroke = isDark ? '#FAF9F6' : '#0B2E20';
+  const dashColor = isDark ? '#55BF83' : '#0E6B4E';
+
+  return (
+    <View
+      testID={compact ? 'hold-flat-illustration-modal' : 'hold-flat-illustration'}
+      style={[styles.postureGraphic, compact && styles.postureGraphicCompact]}
+    >
+      {/* Person Head */}
+      <View style={[styles.personHead, { backgroundColor: headColor }]} />
+      {/* Person Torso */}
+      <View style={[styles.personTorso, { backgroundColor: bodyColor }]} />
+      {/* Extended Arm */}
+      <View style={[styles.personArm, { backgroundColor: headColor }]} />
+      {/* Animated Phone Tilting Flat */}
+      <Animated.View
+        style={[
+          styles.flatPhoneBody,
+          {
+            backgroundColor: phoneFill,
+            borderColor: phoneStroke,
+          },
+          phoneTransform,
+        ]}
+      />
+      {/* Subtle Emerald Level Dashes */}
+      <View style={styles.levelDashRow}>
+        <View style={[styles.levelDash, { backgroundColor: dashColor }]} />
+        <View style={[styles.levelDash, { backgroundColor: dashColor }]} />
+        <View style={[styles.levelDash, { backgroundColor: dashColor }]} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Animated Figure-8 calibration diagram: an infinity track with a miniature phone
+ * smoothly gliding along the figure-8 loop.
+ */
+function FigureEightIllustration({ isDark }) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: 2600,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [progress]);
+
+  const phoneGlideStyle = {
+    transform: [
+      {
+        translateX: progress.interpolate({
+          inputRange: [0, 0.25, 0.5, 0.75, 1],
+          outputRange: [-11, 0, 11, 0, -11],
+        }),
+      },
+      {
+        translateY: progress.interpolate({
+          inputRange: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1],
+          outputRange: [0, -6, 0, 6, 0, -6, 0, 6, 0],
+        }),
+      },
+      {
+        rotate: progress.interpolate({
+          inputRange: [0, 0.25, 0.5, 0.75, 1],
+          outputRange: ['-14deg', '14deg', '-14deg', '14deg', '-14deg'],
+        }),
+      },
+    ],
+  };
+
+  const accentColor = isDark ? '#55BF83' : '#0E6B4E';
+  const phoneFill = isDark ? '#FAF9F6' : '#111315';
+  const phoneBorder = isDark ? '#111315' : '#FFFFFF';
+
+  return (
+    <View testID="figure-eight-illustration" style={styles.fig8Graphic}>
+      <MaterialCommunityIcons name="infinity" size={34} color={accentColor} />
+      <Animated.View
+        style={[
+          styles.fig8Phone,
+          {
+            backgroundColor: phoneFill,
+            borderColor: phoneBorder,
+          },
+          phoneGlideStyle,
+        ]}
+      />
+    </View>
+  );
+}
+
 export default function QiblaScreen({ navigation }) {
   const { userLocation, userLocationName } = useContext(MosqueContext);
   const { theme } = useTheme();
@@ -88,6 +245,7 @@ export default function QiblaScreen({ navigation }) {
     typeof navigation?.isFocused === 'function' ? navigation.isFocused() : true
   ));
 
+  const smoothedHeadingRef = useRef(null);
   const dialRotation = useRef(new Animated.Value(0)).current;
   const lastDialRotationRef = useRef(0);
   const needleRotation = useRef(new Animated.Value(0)).current;
@@ -131,7 +289,9 @@ export default function QiblaScreen({ navigation }) {
   }, [heading, qiblaBearing]);
 
   const isAligned = alignmentStatus === 'aligned';
+  const isHighAccuracy = !sensorUnavailable && accuracy !== null && accuracy > 1;
   const needsCalibration = !sensorUnavailable && accuracy !== null && accuracy <= 1;
+  const isWaitingAccuracy = !sensorUnavailable && accuracy === null;
   const displayLocationName = userLocationName || 'Your Location';
 
   useEffect(() => {
@@ -147,13 +307,29 @@ export default function QiblaScreen({ navigation }) {
 
         const sub = await Location.watchHeadingAsync((headingData) => {
           if (!isMounted) return;
-          const nextHeading = getHeadingDegrees(headingData);
-          if (nextHeading == null) {
+          const rawHeading = getHeadingDegrees(headingData);
+          if (rawHeading == null) {
             setSensorUnavailable(true);
             return;
           }
           setSensorUnavailable(false);
-          setHeading(nextHeading);
+
+          // Circular EMA smoother to eliminate hand-held magnetometer jitter.
+          let nextSmoothed = rawHeading;
+          if (smoothedHeadingRef.current != null) {
+            const diff = getShortestAngleDelta(smoothedHeadingRef.current, rawHeading);
+            if (Math.abs(diff) < HEADING_NOISE_THRESHOLD_DEG) {
+              nextSmoothed = smoothedHeadingRef.current;
+            } else if (Math.abs(diff) >= 25) {
+              // Fast catch-up on large deliberate turns.
+              nextSmoothed = rawHeading;
+            } else {
+              nextSmoothed = ((smoothedHeadingRef.current + diff * HEADING_EMA_ALPHA) % 360 + 360) % 360;
+            }
+          }
+          smoothedHeadingRef.current = nextSmoothed;
+          setHeading(nextSmoothed);
+
           if (typeof headingData?.accuracy === 'number') {
             setAccuracy(headingData.accuracy);
           }
@@ -296,6 +472,26 @@ export default function QiblaScreen({ navigation }) {
     }
   }, [hasLocation, latitude, longitude]);
 
+  const facingLineGeoJson = useMemo(() => {
+    if (!hasLocation || heading == null) return null;
+    try {
+      const lineDistance = distanceToKaabaKm
+        ? Math.min(distanceToKaabaKm, 4800)
+        : 1800;
+      const coords = computeFacingLinePath(latitude, longitude, heading, lineDistance, 24);
+      return {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates: coords,
+        },
+      };
+    } catch {
+      return null;
+    }
+  }, [hasLocation, latitude, longitude, heading, distanceToKaabaKm]);
+
   const facingBeamGeoJson = useMemo(() => {
     if (!hasLocation || heading == null) return null;
     try {
@@ -325,13 +521,14 @@ export default function QiblaScreen({ navigation }) {
     return {
       ne: [maxLng, maxLat],
       sw: [minLng, minLat],
-      paddingTop: 150,
-      paddingBottom: 210,
+      paddingTop: 190,
+      paddingBottom: 260,
       paddingLeft: 44,
       paddingRight: 44,
     };
   }, [geodesicGeoJson]);
 
+  // Unified calm directional cue text (no flickering degree numbers)
   let cueText = 'Hold phone flat in front of you';
   if (sensorUnavailable) {
     cueText = roundedBearing != null
@@ -347,13 +544,22 @@ export default function QiblaScreen({ navigation }) {
     cueText = 'Slowly turn left ←';
   }
 
-  let mapHeadline = 'Follow the green line';
-  if (isAligned) {
-    mapHeadline = 'Makkah is straight ahead';
-  } else if (alignmentStatus === 'right' && delta != null) {
-    mapHeadline = `Turn right ${Math.abs(Math.round(delta))}°`;
-  } else if (alignmentStatus === 'left' && delta != null) {
-    mapHeadline = `Turn left ${Math.abs(Math.round(delta))}°`;
+  // Live Accuracy Card copy & indicator state
+  let accuracyCardTitle = 'Compass Accuracy: Checking…';
+  let accuracyCardSub = 'Hold phone flat to read sensor';
+  let accuracyDotColor = isDark ? '#9CA3AF' : '#6B7280';
+  if (sensorUnavailable) {
+    accuracyCardTitle = 'Compass Unavailable';
+    accuracyCardSub = 'Use the bearing above manually';
+    accuracyDotColor = '#F59E0B';
+  } else if (isHighAccuracy) {
+    accuracyCardTitle = 'Compass Accuracy: High';
+    accuracyCardSub = 'Steady & calibrated';
+    accuracyDotColor = isDark ? '#55BF83' : '#0E8953';
+  } else if (needsCalibration) {
+    accuracyCardTitle = 'Compass Accuracy: Low';
+    accuracyCardSub = 'Tap Calibrate to improve accuracy';
+    accuracyDotColor = '#F59E0B';
   }
 
   const bgGradientColors = isDark
@@ -364,6 +570,110 @@ export default function QiblaScreen({ navigation }) {
   const headerSubColor = isDark ? '#A4ABA5' : '#3E4A41';
   const accentEmerald = isDark ? '#55BF83' : '#0E6B4E';
   const brightEmerald = isDark ? '#55BF83' : '#0E8953';
+  const facingLineColor = isAligned
+    ? (isDark ? '#55BF83' : '#16A34A')
+    : (isDark ? '#60A5FA' : '#2563EB');
+
+  const renderDirectionalCuePill = () => (
+    <View style={styles.cueSection}>
+      <View
+        testID="qibla-cue-pill"
+        style={[
+          styles.cuePill,
+          isAligned
+            ? {
+              backgroundColor: isDark ? '#55BF83' : '#0E8953',
+              borderColor: 'transparent',
+            }
+            : {
+              backgroundColor: isDark ? '#1A221D' : '#0E1511',
+              borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'transparent',
+            },
+        ]}
+      >
+        <Ionicons
+          name={
+            isAligned
+              ? 'checkmark-circle'
+              : alignmentStatus === 'left'
+                ? 'return-up-back'
+                : alignmentStatus === 'right'
+                  ? 'return-up-forward'
+                  : 'compass-outline'
+          }
+          size={18}
+          color={
+            isAligned
+              ? (isDark ? '#002110' : '#FFFFFF')
+              : '#F59E0B'
+          }
+        />
+        <Text
+          style={[
+            styles.cuePillText,
+            {
+              color: isAligned
+                ? (isDark ? '#002110' : '#FFFFFF')
+                : '#FAF9F6',
+            },
+          ]}
+        >
+          {cueText}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const renderAccuracyCard = (compact = false) => (
+    <View
+      testID="qibla-accuracy-card"
+      style={[
+        styles.calibrationCard,
+        compact && styles.calibrationCardCompact,
+        {
+          backgroundColor: isDark ? 'rgba(25,28,31,0.94)' : 'rgba(255,255,255,0.94)',
+          borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(11,46,32,0.1)',
+        },
+      ]}
+    >
+      <View style={styles.calibrationLeft}>
+        <View style={[styles.accuracyStatusDot, { backgroundColor: accuracyDotColor }]} />
+        <View style={styles.calibrationTextWrap}>
+          <Text
+            testID="qibla-accuracy-card-title"
+            style={[styles.calibrationTitle, { color: headerTitleColor }]}
+          >
+            {accuracyCardTitle}
+          </Text>
+          <Text style={[styles.calibrationSub, { color: headerSubColor }]}>
+            {accuracyCardSub}
+          </Text>
+        </View>
+      </View>
+
+      <TouchableOpacity
+        testID="qibla-calibrate-btn"
+        accessibilityRole="button"
+        accessibilityLabel="Calibrate compass"
+        onPress={() => setCalibrationVisible(true)}
+        style={[
+          styles.calibrateBtn,
+          {
+            backgroundColor: isDark ? '#55BF83' : '#111315',
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.calibrateBtnText,
+            { color: isDark ? '#002110' : '#FAF9F6' },
+          ]}
+        >
+          Calibrate
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   const renderHeaderAndSwitcher = (floating = false) => (
     <View style={[styles.headerBlock, floating && styles.headerBlockFloating]}>
@@ -394,7 +704,7 @@ export default function QiblaScreen({ navigation }) {
               style={[styles.headerSubtitle, { color: headerSubColor }]}
               numberOfLines={1}
             >
-              {mode === 'map' ? mapHeadline : `${displayLocationName} · Your Location`}
+              {`${displayLocationName} · Your Location`}
             </Text>
           </View>
         </View>
@@ -531,7 +841,9 @@ export default function QiblaScreen({ navigation }) {
 
     const mapStyleUrl = isDark
       ? (Mapbox?.StyleURL?.Dark || 'mapbox://styles/mapbox/dark-v11')
-      : (Mapbox?.StyleURL?.Street || 'mapbox://styles/mapbox/streets-v12');
+      : (Mapbox?.StyleURL?.Light || 'mapbox://styles/mapbox/light-v11');
+
+    const lineCasingColor = isDark ? '#111315' : '#FFFFFF';
 
     return (
       <View testID="qibla-map-container" style={styles.mapRoot}>
@@ -542,9 +854,9 @@ export default function QiblaScreen({ navigation }) {
             styleURL={mapStyleUrl}
             compassEnabled={false}
             logoEnabled
-            logoPosition={{ bottom: 236, left: 20 }}
+            logoPosition={{ bottom: 268, left: 20 }}
             attributionEnabled
-            attributionPosition={{ bottom: 236, right: 20 }}
+            attributionPosition={{ bottom: 268, right: 20 }}
           >
             {mapCameraBounds && (
               <Mapbox.Camera
@@ -559,28 +871,56 @@ export default function QiblaScreen({ navigation }) {
                 <Mapbox.FillLayer
                   id="qibla-facing-beam-fill"
                   style={{
-                    fillColor: isAligned ? '#16A34A' : '#0E8953',
-                    fillOpacity: isAligned ? 0.24 : 0.16,
+                    fillColor: facingLineColor,
+                    fillOpacity: isAligned ? 0.22 : 0.12,
                   }}
                 />
               </Mapbox.ShapeSource>
             )}
 
+            {/* Target Qibla Geodesic Line (Emerald Green with Casing) */}
             {geodesicGeoJson && (
               <Mapbox.ShapeSource id="qibla-geodesic-source" shape={geodesicGeoJson}>
                 <Mapbox.LineLayer
-                  id="qibla-geodesic-line-casing"
+                  id="qibla-geodesic-casing"
                   style={{
-                    lineColor: isDark ? 'rgba(11, 20, 14, 0.72)' : 'rgba(255, 255, 255, 0.88)',
-                    lineWidth: 6,
+                    lineColor: lineCasingColor,
+                    lineWidth: 6.5,
                     lineCap: 'round',
                     lineJoin: 'round',
+                    lineOpacity: 0.9,
                   }}
                 />
                 <Mapbox.LineLayer
                   id="qibla-geodesic-line"
                   style={{
                     lineColor: isDark ? '#55BF83' : '#0E8953',
+                    lineWidth: 3.5,
+                    lineCap: 'round',
+                    lineJoin: 'round',
+                  }}
+                />
+              </Mapbox.ShapeSource>
+            )}
+
+            {/* Live Facing Direction Line (Royal Blue -> Snaps to Emerald when aligned) */}
+            {facingLineGeoJson && (
+              <Mapbox.ShapeSource id="qibla-facing-line-source" shape={facingLineGeoJson}>
+                <Mapbox.LineLayer
+                  id="qibla-facing-line-casing"
+                  style={{
+                    lineColor: lineCasingColor,
+                    lineWidth: 6.5,
+                    lineCap: 'round',
+                    lineJoin: 'round',
+                    lineOpacity: 0.9,
+                  }}
+                />
+                <Mapbox.LineLayer
+                  testID="qibla-facing-line"
+                  id="qibla-facing-line"
+                  style={{
+                    lineColor: facingLineColor,
                     lineWidth: 3.5,
                     lineCap: 'round',
                     lineJoin: 'round',
@@ -671,51 +1011,34 @@ export default function QiblaScreen({ navigation }) {
         )}
 
         <SafeAreaView style={styles.mapOverlaySafe} edges={['top']} pointerEvents="box-none">
-          {renderHeaderAndSwitcher(true)}
+          <View pointerEvents="box-none">
+            {renderHeaderAndSwitcher(true)}
+            {renderDirectionalCuePill()}
+          </View>
 
-          {/* Bottom Floating Guidance Card */}
+          {/* Bottom Floating Legend + Unified Accuracy & Calibrate Card */}
           <View style={styles.mapBottomWrap} pointerEvents="box-none">
             <View
               testID="qibla-map-card"
               style={[
-                styles.mapFloatingCard,
+                styles.mapLegendBar,
                 {
-                  backgroundColor: isDark ? 'rgba(25,28,31,0.94)' : 'rgba(255,255,255,0.95)',
+                  backgroundColor: isDark ? 'rgba(25,28,31,0.92)' : 'rgba(255,255,255,0.92)',
                   borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(17,19,21,0.08)',
                 },
               ]}
             >
-              <View style={styles.mapCardLeft}>
-                <View
-                  style={[
-                    styles.holdFlatBadge,
-                    {
-                      backgroundColor: isDark ? 'rgba(85,191,131,0.16)' : '#DCFCE7',
-                      borderColor: isDark ? 'rgba(85,191,131,0.3)' : '#BBF7D0',
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="phone-portrait-outline"
-                    size={12}
-                    color={isDark ? '#55BF83' : '#0E6B4E'}
-                  />
-                  <Text
-                    style={[
-                      styles.holdFlatBadgeText,
-                      { color: isDark ? '#55BF83' : '#0E6B4E' },
-                    ]}
-                  >
-                    Hold phone flat
-                  </Text>
+              <View style={styles.mapLegendRow}>
+                <View style={styles.mapLegendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: brightEmerald }]} />
+                  <Text style={[styles.legendText, { color: headerTitleColor }]}>Qibla</Text>
                 </View>
-
-                <Text style={[styles.mapCardHeadline, { color: headerTitleColor }]}>
-                  {mapHeadline}
-                </Text>
-
-                <Text style={[styles.mapCardMeta, { color: headerSubColor }]}>
-                  {roundedBearing != null ? `${roundedBearing}°` : '--°'} · {formattedDistance} km · Follow the green line
+                <View style={styles.mapLegendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: facingLineColor }]} />
+                  <Text style={[styles.legendText, { color: headerTitleColor }]}>Facing</Text>
+                </View>
+                <Text style={[styles.mapLegendMeta, { color: headerSubColor }]} numberOfLines={1}>
+                  {roundedBearing != null ? `${roundedBearing}° ${bearingCardinal}` : '--°'} · {formattedDistance} km
                 </Text>
               </View>
 
@@ -734,11 +1057,13 @@ export default function QiblaScreen({ navigation }) {
               >
                 <Ionicons
                   name="compass-outline"
-                  size={20}
+                  size={18}
                   color={isDark ? '#55BF83' : '#0E6B4E'}
                 />
               </TouchableOpacity>
             </View>
+
+            {renderAccuracyCard(true)}
           </View>
         </SafeAreaView>
       </View>
@@ -797,317 +1122,205 @@ export default function QiblaScreen({ navigation }) {
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
-            {renderHeaderAndSwitcher(false)}
+            <View style={styles.compassMainBlock}>
+              {renderHeaderAndSwitcher(false)}
 
-            {/* Compass Unavailable Fallback Banner */}
-            {sensorUnavailable && (
-              <View
-                testID="qibla-sensor-fallback"
-                style={[
-                  styles.banner,
-                  {
-                    backgroundColor: isDark ? '#3F2D12' : '#FEF3C7',
-                    borderColor: isDark ? '#92400E' : '#F59E0B',
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="warning-outline"
-                  size={18}
-                  color={isDark ? '#FBBF24' : '#B45309'}
-                />
-                <Text
-                  style={[
-                    styles.bannerText,
-                    { color: isDark ? '#FDE68A' : '#92400E' },
-                  ]}
-                >
-                  Compass sensor unavailable on this device. Use the bearing above to face Qibla.
-                </Text>
-              </View>
-            )}
-
-            {/* Floating Directional Cue Pill */}
-            <View style={styles.cueSection}>
-              <View
-                testID="qibla-cue-pill"
-                style={[
-                  styles.cuePill,
-                  isAligned
-                    ? {
-                      backgroundColor: isDark ? '#55BF83' : '#0E8953',
-                      borderColor: 'transparent',
-                    }
-                    : {
-                      backgroundColor: isDark ? '#1A221D' : '#0E1511',
-                      borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'transparent',
-                    },
-                ]}
-              >
-                <Ionicons
-                  name={
-                    isAligned
-                      ? 'checkmark-circle'
-                      : alignmentStatus === 'left'
-                        ? 'return-up-back'
-                        : alignmentStatus === 'right'
-                          ? 'return-up-forward'
-                          : 'compass-outline'
-                  }
-                  size={18}
-                  color={
-                    isAligned
-                      ? (isDark ? '#002110' : '#FFFFFF')
-                      : '#F59E0B'
-                  }
-                />
-                <Text
-                  style={[
-                    styles.cuePillText,
-                    {
-                      color: isAligned
-                        ? (isDark ? '#002110' : '#FFFFFF')
-                        : '#FAF9F6',
-                    },
-                  ]}
-                >
-                  {cueText}
-                </Text>
-              </View>
-            </View>
-
-            {/* Brushed Antique Gold Bezel Compass */}
-            <View style={styles.compassStage}>
-              <LinearGradient
-                colors={['#E3C988', '#B48A41', '#F2DC9F', '#9A7130', '#D4B578']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.goldBezel}
-              >
+              {/* Compass Unavailable Fallback Banner */}
+              {sensorUnavailable && (
                 <View
+                  testID="qibla-sensor-fallback"
                   style={[
-                    styles.dialFace,
+                    styles.banner,
                     {
-                      backgroundColor: isDark ? '#161A1D' : '#F4F2EC',
-                      borderColor: isDark ? 'rgba(0,0,0,0.6)' : 'rgba(74,58,30,0.28)',
+                      backgroundColor: isDark ? '#3F2D12' : '#FEF3C7',
+                      borderColor: isDark ? '#92400E' : '#F59E0B',
                     },
                   ]}
                 >
-                  {/* Subtle inner dashed ring & center dish */}
-                  <View
-                    style={[
-                      styles.dialInnerDashedRing,
-                      {
-                        borderColor: isDark ? '#2A2F35' : '#D5D2C8',
-                      },
-                    ]}
+                  <Ionicons
+                    name="warning-outline"
+                    size={18}
+                    color={isDark ? '#FBBF24' : '#B45309'}
                   />
-                  <View
+                  <Text
                     style={[
-                      styles.dialCenterDish,
-                      {
-                        backgroundColor: isDark ? '#121518' : '#FAF9F6',
-                        borderColor: isDark ? '#2A2F35' : '#D5D2C8',
-                      },
+                      styles.bannerText,
+                      { color: isDark ? '#FDE68A' : '#92400E' },
                     ]}
-                  />
+                  >
+                    Compass sensor unavailable on this device. Use the bearing above to face Qibla.
+                  </Text>
+                </View>
+              )}
 
-                  {/* Fixed 12 o'clock Alignment Triangle */}
+              {/* Unified Floating Directional Cue Pill */}
+              {renderDirectionalCuePill()}
+
+              {/* Brushed Antique Gold Bezel Compass */}
+              <View style={styles.compassStage}>
+                <LinearGradient
+                  colors={['#E3C988', '#B48A41', '#F2DC9F', '#9A7130', '#D4B578']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.goldBezel}
+                >
                   <View
                     style={[
-                      styles.topNotch,
+                      styles.dialFace,
                       {
-                        borderBottomColor: isDark ? '#FAF9F6' : '#111315',
+                        backgroundColor: isDark ? '#161A1D' : '#F4F2EC',
+                        borderColor: isDark ? 'rgba(0,0,0,0.6)' : 'rgba(74,58,30,0.28)',
                       },
                     ]}
-                  />
+                  >
+                    {/* Subtle inner dashed ring & center dish */}
+                    <View
+                      style={[
+                        styles.dialInnerDashedRing,
+                        {
+                          borderColor: isDark ? '#2A2F35' : '#D5D2C8',
+                        },
+                      ]}
+                    />
+                    <View
+                      style={[
+                        styles.dialCenterDish,
+                        {
+                          backgroundColor: isDark ? '#121518' : '#FAF9F6',
+                          borderColor: isDark ? '#2A2F35' : '#D5D2C8',
+                        },
+                      ]}
+                    />
 
-                  {/* Rotating Compass Rose (-heading) */}
-                  <Animated.View style={[styles.rotatingRose, animatedDialStyle]}>
-                    {TICK_ANGLES.map((angle) => {
-                      const isMajor = angle % 90 === 0;
-                      return (
+                    {/* Fixed 12 o'clock Alignment Triangle */}
+                    <View
+                      style={[
+                        styles.topNotch,
+                        {
+                          borderBottomColor: isDark ? '#FAF9F6' : '#111315',
+                        },
+                      ]}
+                    />
+
+                    {/* Rotating Compass Rose (-heading) */}
+                    <Animated.View style={[styles.rotatingRose, animatedDialStyle]}>
+                      {TICK_ANGLES.map((angle) => {
+                        const isMajor = angle % 90 === 0;
+                        return (
+                          <View
+                            key={angle}
+                            style={[
+                              styles.tickWrap,
+                              { transform: [{ rotate: `${angle}deg` }] },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.tickMark,
+                                isMajor && styles.tickMarkMajor,
+                                {
+                                  backgroundColor: isDark ? '#A4ABA5' : '#7A776E',
+                                },
+                              ]}
+                            />
+                          </View>
+                        );
+                      })}
+
+                      <Text style={[styles.cardinal, styles.cardinalN, { color: isDark ? '#F87171' : '#BA1A1A' }]}>
+                        N
+                      </Text>
+                      <Text style={[styles.cardinal, styles.cardinalE, { color: isDark ? '#FAF9F6' : '#3E4A41' }]}>
+                        E
+                      </Text>
+                      <Text style={[styles.cardinal, styles.cardinalS, { color: isDark ? '#FAF9F6' : '#3E4A41' }]}>
+                        S
+                      </Text>
+                      <Text style={[styles.cardinal, styles.cardinalW, { color: isDark ? '#FAF9F6' : '#3E4A41' }]}>
+                        W
+                      </Text>
+
+                      {/* Emerald Kaaba Badge on Dial Rim at qiblaBearing */}
+                      {qiblaBearing != null && (
                         <View
-                          key={angle}
                           style={[
-                            styles.tickWrap,
-                            { transform: [{ rotate: `${angle}deg` }] },
+                            styles.kaabaRimArm,
+                            { transform: [{ rotate: `${kaabaAngle}deg` }] },
                           ]}
                         >
-                          <View
-                            style={[
-                              styles.tickMark,
-                              isMajor && styles.tickMarkMajor,
-                              {
-                                backgroundColor: isDark ? '#A4ABA5' : '#7A776E',
-                              },
-                            ]}
-                          />
-                        </View>
-                      );
-                    })}
-
-                    <Text style={[styles.cardinal, styles.cardinalN, { color: isDark ? '#F87171' : '#BA1A1A' }]}>
-                      N
-                    </Text>
-                    <Text style={[styles.cardinal, styles.cardinalE, { color: isDark ? '#FAF9F6' : '#3E4A41' }]}>
-                      E
-                    </Text>
-                    <Text style={[styles.cardinal, styles.cardinalS, { color: isDark ? '#FAF9F6' : '#3E4A41' }]}>
-                      S
-                    </Text>
-                    <Text style={[styles.cardinal, styles.cardinalW, { color: isDark ? '#FAF9F6' : '#3E4A41' }]}>
-                      W
-                    </Text>
-
-                    {/* Emerald Kaaba Badge on Dial Rim at qiblaBearing */}
-                    {qiblaBearing != null && (
-                      <View
-                        style={[
-                          styles.kaabaRimArm,
-                          { transform: [{ rotate: `${kaabaAngle}deg` }] },
-                        ]}
-                      >
-                        <View style={styles.kaabaRimBadge}>
-                          <View style={styles.kaabaGlyph}>
-                            <View style={styles.kaabaGoldBand} />
+                          <View style={styles.kaabaRimBadge}>
+                            <View style={styles.kaabaGlyph}>
+                              <View style={styles.kaabaGoldBand} />
+                            </View>
                           </View>
                         </View>
-                      </View>
-                    )}
-                  </Animated.View>
+                      )}
+                    </Animated.View>
 
-                  {/* Dual-Tone Qibla Needle (rotates by delta = qiblaBearing - heading) */}
-                  <Animated.View
-                    testID="qibla-compass-needle"
-                    style={[styles.needleWrap, animatedNeedleStyle]}
-                  >
-                    <View
-                      style={[
-                        styles.needleTip,
-                        {
-                          borderBottomColor: isDark ? '#55BF83' : '#0E8953',
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.needleTail,
-                        {
-                          borderTopColor: isDark ? '#566158' : '#889489',
-                        },
-                      ]}
-                    />
-                  </Animated.View>
+                    {/* Dual-Tone Qibla Needle (rotates by delta = qiblaBearing - heading) */}
+                    <Animated.View
+                      testID="qibla-compass-needle"
+                      style={[styles.needleWrap, animatedNeedleStyle]}
+                    >
+                      <View
+                        style={[
+                          styles.needleTip,
+                          {
+                            borderBottomColor: isDark ? '#55BF83' : '#0E8953',
+                          },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.needleTail,
+                          {
+                            borderTopColor: isDark ? '#566158' : '#889489',
+                          },
+                        ]}
+                      />
+                    </Animated.View>
 
-                  {/* Central Gold Pivot Pin */}
-                  <LinearGradient
-                    colors={['#F2DC9F', '#B48A41']}
-                    style={styles.pivotOuter}
-                  >
-                    <View
-                      style={[
-                        styles.pivotInner,
-                        { backgroundColor: isDark ? '#FAF9F6' : '#111315' },
-                      ]}
-                    />
-                  </LinearGradient>
-                </View>
-              </LinearGradient>
-            </View>
-
-            {/* Bearing & Distance Readout */}
-            <View style={styles.readoutRow}>
-              <Text style={[styles.readoutBearing, { color: headerTitleColor }]}>
-                {roundedBearing != null ? `${roundedBearing}° ${bearingCardinal}` : '--°'}
-              </Text>
-              <Text
-                testID="qibla-distance-text"
-                style={[styles.readoutDistance, { color: headerSubColor }]}
-              >
-                · {formattedDistance} km to Makkah
-              </Text>
-            </View>
-
-            {/* Flat-Phone Posture Cue */}
-            <View style={styles.postureRow}>
-              <View
-                style={[
-                  styles.postureIconWrap,
-                  {
-                    backgroundColor: isDark ? 'rgba(85,191,131,0.14)' : 'rgba(14,107,78,0.1)',
-                  },
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name="cellphone"
-                  size={20}
-                  color={accentEmerald}
-                  style={styles.flatPhoneIcon}
-                />
-              </View>
-              <Text style={[styles.postureText, { color: isDark ? '#55BF83' : '#0B2E20' }]}>
-                Hold phone flat in front of you
-              </Text>
-            </View>
-
-            {/* Calibration Guide Card */}
-            <View
-              testID="qibla-calibration-card"
-              style={[
-                styles.calibrationCard,
-                {
-                  backgroundColor: isDark ? 'rgba(25,28,31,0.92)' : 'rgba(255,255,255,0.92)',
-                  borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(11,46,32,0.1)',
-                },
-              ]}
-            >
-              <View style={styles.calibrationLeft}>
-                <View
-                  style={[
-                    styles.fig8IconWrap,
-                    {
-                      backgroundColor: isDark ? 'rgba(85,191,131,0.14)' : 'rgba(14,107,78,0.08)',
-                    },
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name="infinity"
-                    size={22}
-                    color={accentEmerald}
-                  />
-                </View>
-                <View style={styles.calibrationTextWrap}>
-                  <Text style={[styles.calibrationTitle, { color: headerTitleColor }]}>
-                    Needle drifting?
-                  </Text>
-                  <Text style={[styles.calibrationSub, { color: headerSubColor }]}>
-                    Move phone in a big 8
-                  </Text>
-                </View>
+                    {/* Central Gold Pivot Pin */}
+                    <LinearGradient
+                      colors={['#F2DC9F', '#B48A41']}
+                      style={styles.pivotOuter}
+                    >
+                      <View
+                        style={[
+                          styles.pivotInner,
+                          { backgroundColor: isDark ? '#FAF9F6' : '#111315' },
+                        ]}
+                      />
+                    </LinearGradient>
+                  </View>
+                </LinearGradient>
               </View>
 
-              <TouchableOpacity
-                testID="qibla-calibrate-btn"
-                accessibilityRole="button"
-                accessibilityLabel="Calibrate compass"
-                onPress={() => setCalibrationVisible(true)}
-                style={[
-                  styles.calibrateBtn,
-                  {
-                    backgroundColor: isDark ? '#55BF83' : '#111315',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.calibrateBtnText,
-                    { color: isDark ? '#002110' : '#FAF9F6' },
-                  ]}
-                >
-                  Calibrate
+              {/* Bearing & Distance Readout */}
+              <View style={styles.readoutRow}>
+                <Text style={[styles.readoutBearing, { color: headerTitleColor }]}>
+                  {roundedBearing != null ? `${roundedBearing}° ${bearingCardinal}` : '--°'}
                 </Text>
-              </TouchableOpacity>
+                <Text
+                  testID="qibla-distance-text"
+                  style={[styles.readoutDistance, { color: headerSubColor }]}
+                >
+                  · {formattedDistance} km to Makkah
+                </Text>
+              </View>
+
+              {/* Animated Person Holding Phone Flat */}
+              <View style={styles.postureRow}>
+                <HoldPhoneFlatIllustration isDark={isDark} />
+                <Text style={[styles.postureText, { color: isDark ? '#55BF83' : '#0B2E20' }]}>
+                  Hold phone flat in front of you
+                </Text>
+              </View>
+            </View>
+
+            {/* Lower-Placed Unified Live Accuracy & Calibrate Card */}
+            <View style={styles.compassBottomCardWrap}>
+              {renderAccuracyCard(false)}
             </View>
           </ScrollView>
         </SafeAreaView>
@@ -1170,12 +1383,10 @@ export default function QiblaScreen({ navigation }) {
 
             {/* Live Accuracy Status Pill */}
             {(() => {
-              const isHighAccuracy = !sensorUnavailable && accuracy !== null && accuracy > 1;
-              const isWaiting = !sensorUnavailable && accuracy === null;
               let accuracyLabel = 'Low Accuracy';
               if (sensorUnavailable) {
                 accuracyLabel = 'Sensor Unavailable';
-              } else if (isWaiting) {
+              } else if (isWaitingAccuracy) {
                 accuracyLabel = 'Waiting for Compass…';
               } else if (isHighAccuracy) {
                 accuracyLabel = 'High Accuracy';
@@ -1184,22 +1395,22 @@ export default function QiblaScreen({ navigation }) {
               const isWarning = sensorUnavailable || needsCalibration;
               const pillBg = isWarning
                 ? (isDark ? '#3F2D12' : '#FEF3C7')
-                : isWaiting
+                : isWaitingAccuracy
                   ? (isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6')
                   : (isDark ? 'rgba(85,191,131,0.16)' : '#DCFCE7');
               const pillBorder = isWarning
                 ? (isDark ? '#92400E' : '#F59E0B')
-                : isWaiting
+                : isWaitingAccuracy
                   ? (isDark ? 'rgba(255,255,255,0.16)' : '#D1D5DB')
                   : (isDark ? 'rgba(85,191,131,0.35)' : '#BBF7D0');
               const pillColor = isWarning
                 ? (isDark ? '#FDE68A' : '#92400E')
-                : isWaiting
+                : isWaitingAccuracy
                   ? headerSubColor
                   : (isDark ? '#55BF83' : '#0E6B4E');
               const iconName = isWarning
                 ? 'alert-circle'
-                : isWaiting
+                : isWaitingAccuracy
                   ? 'time-outline'
                   : 'checkmark-circle';
 
@@ -1222,7 +1433,7 @@ export default function QiblaScreen({ navigation }) {
               );
             })()}
 
-            {/* Step 01 */}
+            {/* Step 01: Animated Figure-8 */}
             <View style={styles.modalStepRow}>
               <View
                 style={[
@@ -1230,7 +1441,7 @@ export default function QiblaScreen({ navigation }) {
                   { backgroundColor: isDark ? 'rgba(85,191,131,0.14)' : '#F0FDF4' },
                 ]}
               >
-                <MaterialCommunityIcons name="infinity" size={26} color={accentEmerald} />
+                <FigureEightIllustration isDark={isDark} />
               </View>
               <View style={styles.modalStepBody}>
                 <Text style={[styles.modalStepNum, { color: accentEmerald }]}>01</Text>
@@ -1250,7 +1461,7 @@ export default function QiblaScreen({ navigation }) {
               ]}
             />
 
-            {/* Step 02 */}
+            {/* Step 02: Animated Hold Flat */}
             <View style={styles.modalStepRow}>
               <View
                 style={[
@@ -1258,12 +1469,7 @@ export default function QiblaScreen({ navigation }) {
                   { backgroundColor: isDark ? 'rgba(85,191,131,0.14)' : '#F0FDF4' },
                 ]}
               >
-                <MaterialCommunityIcons
-                  name="cellphone"
-                  size={24}
-                  color={accentEmerald}
-                  style={styles.flatPhoneIcon}
-                />
+                <HoldPhoneFlatIllustration isDark={isDark} compact />
               </View>
               <View style={styles.modalStepBody}>
                 <Text style={[styles.modalStepNum, { color: accentEmerald }]}>02</Text>
@@ -1312,9 +1518,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingTop: 8,
-    paddingBottom: 128,
+    paddingBottom: 124,
+  },
+  compassMainBlock: {
+    flexShrink: 1,
+  },
+  compassBottomCardWrap: {
+    marginTop: 28,
   },
   mihrabBackdrop: {
     ...StyleSheet.absoluteFillObject,
@@ -1454,7 +1668,7 @@ const styles = StyleSheet.create({
   },
   cueSection: {
     alignItems: 'center',
-    marginTop: 22,
+    marginTop: 16,
   },
   cuePill: {
     flexDirection: 'row',
@@ -1478,7 +1692,7 @@ const styles = StyleSheet.create({
   compassStage: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 24,
+    marginTop: 22,
   },
   goldBezel: {
     width: DIAL_SIZE + 22,
@@ -1652,7 +1866,7 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     justifyContent: 'center',
     gap: 8,
-    marginTop: 22,
+    marginTop: 20,
   },
   readoutBearing: {
     fontFamily: 'Unbounded-Bold',
@@ -1667,18 +1881,78 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    marginTop: 16,
+    gap: 12,
+    marginTop: 14,
   },
-  postureIconWrap: {
-    width: 36,
+  postureGraphic: {
+    width: 54,
     height: 36,
-    borderRadius: 18,
+    position: 'relative',
+  },
+  postureGraphicCompact: {
+    transform: [{ scale: 0.86 }],
+  },
+  personHead: {
+    position: 'absolute',
+    top: 3,
+    left: 6,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+  },
+  personTorso: {
+    position: 'absolute',
+    top: 14,
+    left: 3,
+    width: 15,
+    height: 19,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+  },
+  personArm: {
+    position: 'absolute',
+    top: 20,
+    left: 14,
+    width: 16,
+    height: 3.5,
+    borderRadius: 2,
+  },
+  flatPhoneBody: {
+    position: 'absolute',
+    top: 18,
+    left: 28,
+    width: 22,
+    height: 6,
+    borderRadius: 2,
+    borderWidth: 1.6,
+  },
+  levelDashRow: {
+    position: 'absolute',
+    top: 28,
+    left: 26,
+    flexDirection: 'row',
+    gap: 3,
+  },
+  levelDash: {
+    width: 6,
+    height: 2,
+    borderRadius: 1,
+  },
+  fig8Graphic: {
+    width: 44,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
-  flatPhoneIcon: {
-    transform: [{ rotate: '90deg' }],
+  fig8Phone: {
+    position: 'absolute',
+    width: 8,
+    height: 12,
+    borderRadius: 2,
+    borderWidth: 1.2,
   },
   postureText: {
     fontFamily: 'Syne-Bold',
@@ -1693,7 +1967,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    marginTop: 22,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    elevation: 4,
+  },
+  calibrationCardCompact: {
+    paddingVertical: 12,
   },
   calibrationLeft: {
     flex: 1,
@@ -1701,12 +1982,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  fig8IconWrap: {
-    width: 40,
-    height: 34,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+  accuracyStatusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   calibrationTextWrap: {
     flex: 1,
@@ -1817,53 +2096,54 @@ const styles = StyleSheet.create({
   },
   mapBottomWrap: {
     paddingHorizontal: 20,
-    paddingBottom: 128,
+    paddingBottom: 124,
+    gap: 10,
   },
-  mapFloatingCard: {
+  mapLegendBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    borderRadius: 20,
+    gap: 10,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 4,
   },
-  mapCardLeft: {
+  mapLegendRow: {
     flex: 1,
-    gap: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  holdFlatBadge: {
-    alignSelf: 'flex-start',
+  mapLegendItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
   },
-  holdFlatBadgeText: {
-    fontFamily: 'Syne-Bold',
-    fontSize: 11,
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  mapCardHeadline: {
-    fontFamily: 'Unbounded-Bold',
-    fontSize: 15,
-    letterSpacing: -0.2,
-  },
-  mapCardMeta: {
+  legendText: {
     fontFamily: 'Syne-Bold',
     fontSize: 12,
   },
+  mapLegendMeta: {
+    flex: 1,
+    fontFamily: 'Syne-Bold',
+    fontSize: 11,
+    textAlign: 'right',
+  },
   mapCompassSwitchBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1937,11 +2217,12 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   modalStepIcon: {
-    width: 52,
+    width: 56,
     height: 52,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   modalStepBody: {
     flex: 1,

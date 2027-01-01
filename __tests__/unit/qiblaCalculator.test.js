@@ -4,6 +4,7 @@ import {
   calculateDistanceToKaabaKm,
   calculateQiblaBearing,
   computeFacingBeamPolygon,
+  computeFacingLinePath,
   computeGeodesicPath,
   getAlignmentStatus,
   getShortestAngleDelta,
@@ -148,5 +149,27 @@ describe('computeFacingBeamPolygon', () => {
 
   it('rejects non-finite heading', () => {
     expect(() => computeFacingBeamPolygon(51.5074, -0.1278, Number.NaN)).toThrow(RangeError);
+  });
+});
+
+describe('computeFacingLinePath', () => {
+  it('returns segments + 1 coordinates starting at user origin along heading', () => {
+    const coords = computeFacingLinePath(51.5074, -0.1278, 90, 1000, 12);
+    expect(coords).toHaveLength(13);
+    expect(coords[0]).toEqual([-0.1278, 51.5074]);
+    expect(coords[12][0]).toBeGreaterThan(-0.1278);
+  });
+
+  it('preserves longitude continuity across the International Date Line from Fiji', () => {
+    const coords = computeFacingLinePath(-18.1248, 178.4501, 90, 2400, 24);
+    expect(coords).toHaveLength(25);
+    for (let i = 1; i < coords.length; i += 1) {
+      const jump = Math.abs(coords[i][0] - coords[i - 1][0]);
+      expect(jump).toBeLessThan(20);
+    }
+  });
+
+  it('rejects non-finite heading', () => {
+    expect(() => computeFacingLinePath(51.5074, -0.1278, Number.NaN)).toThrow(RangeError);
   });
 });

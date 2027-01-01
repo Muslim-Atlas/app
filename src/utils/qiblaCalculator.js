@@ -171,6 +171,32 @@ function destinationPoint(lat, lng, bearingDeg, distanceKm) {
 }
 
 /**
+ * Computes continuous (date-line unwrapped) GeoJSON [lng, lat] coordinates
+ * extending from (lat, lng) along headingDeg out to distanceKm.
+ */
+export function computeFacingLinePath(lat, lng, headingDeg, distanceKm = 1800, segments = 24) {
+  assertValidCoordinates(lat, lng);
+  if (!Number.isFinite(headingDeg)) {
+    throw new RangeError('Heading must be a finite number.');
+  }
+
+  const safeDistance = Math.max(1, Number.isFinite(distanceKm) ? distanceKm : 1800);
+  const safeSegments = Math.max(1, Math.floor(Number.isFinite(segments) ? segments : 24));
+
+  const coords = [[lng, lat]];
+  let prevLng = lng;
+  for (let i = 1; i <= safeSegments; i += 1) {
+    const stepDist = (safeDistance * i) / safeSegments;
+    const [rawLng, destLat] = destinationPoint(lat, lng, headingDeg, stepDist);
+    const unwrappedLng = unwrapLongitude(rawLng, prevLng);
+    prevLng = unwrappedLng;
+    coords.push([unwrappedLng, destLat]);
+  }
+
+  return coords;
+}
+
+/**
  * Computes a GeoJSON Polygon Feature representing a translucent live-heading beam
  * originating from (lat, lng) along headingDeg.
  */
