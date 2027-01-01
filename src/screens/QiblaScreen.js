@@ -1497,7 +1497,7 @@ export default function QiblaScreen({ navigation }) {
                   { color: isDark ? '#002110' : '#FFFFFF' },
                 ]}
               >
-                Got It, Back to Compass
+                {mode === 'map' ? 'Got It, Back to Map' : 'Got It, Back to Compass'}
               </Text>
             </TouchableOpacity>
           </View>

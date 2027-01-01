@@ -271,6 +271,23 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByText('Sensor Unavailable')).toBeTruthy();
   });
 
+  it('shows Got It, Back to Map and stays in Map mode when closing calibration opened from Map tab', async () => {
+    const { getByTestId, getByText } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(getByTestId('qibla-mode-map')).toBeTruthy();
+    });
+
+    fireEvent.press(getByTestId('qibla-mode-map'));
+    expect(getByTestId('qibla-map-container')).toBeTruthy();
+
+    fireEvent.press(getByTestId('qibla-calibrate-btn'));
+    expect(getByText('Got It, Back to Map')).toBeTruthy();
+
+    fireEvent.press(getByTestId('qibla-calibration-done-btn'));
+    expect(getByTestId('qibla-map-container')).toBeTruthy();
+  });
+
   it('cleans up heading subscription on unmount', async () => {
     const { unmount } = renderQibla('light');
 
