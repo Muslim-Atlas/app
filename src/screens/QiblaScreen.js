@@ -531,7 +531,7 @@ export default function QiblaScreen({ navigation }) {
 
     const mapStyleUrl = isDark
       ? (Mapbox?.StyleURL?.Dark || 'mapbox://styles/mapbox/dark-v11')
-      : (Mapbox?.StyleURL?.Light || 'mapbox://styles/mapbox/light-v11');
+      : (Mapbox?.StyleURL?.Street || 'mapbox://styles/mapbox/streets-v12');
 
     return (
       <View testID="qibla-map-container" style={styles.mapRoot}>
@@ -560,7 +560,7 @@ export default function QiblaScreen({ navigation }) {
                   id="qibla-facing-beam-fill"
                   style={{
                     fillColor: isAligned ? '#16A34A' : '#0E8953',
-                    fillOpacity: isAligned ? 0.22 : 0.14,
+                    fillOpacity: isAligned ? 0.24 : 0.16,
                   }}
                 />
               </Mapbox.ShapeSource>
@@ -569,9 +569,18 @@ export default function QiblaScreen({ navigation }) {
             {geodesicGeoJson && (
               <Mapbox.ShapeSource id="qibla-geodesic-source" shape={geodesicGeoJson}>
                 <Mapbox.LineLayer
+                  id="qibla-geodesic-line-casing"
+                  style={{
+                    lineColor: isDark ? 'rgba(11, 20, 14, 0.72)' : 'rgba(255, 255, 255, 0.88)',
+                    lineWidth: 6,
+                    lineCap: 'round',
+                    lineJoin: 'round',
+                  }}
+                />
+                <Mapbox.LineLayer
                   id="qibla-geodesic-line"
                   style={{
-                    lineColor: isDark ? '#55BF83' : '#16A34A',
+                    lineColor: isDark ? '#55BF83' : '#0E8953',
                     lineWidth: 3.5,
                     lineCap: 'round',
                     lineJoin: 'round',

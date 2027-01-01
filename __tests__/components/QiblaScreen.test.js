@@ -49,7 +49,7 @@ jest.mock('@rnmapbox/maps', () => {
       LineLayer: MockComp,
       FillLayer: MockComp,
       MarkerView: MockComp,
-      StyleURL: { Light: 'mapbox://light', Dark: 'mapbox://dark' },
+      StyleURL: { Street: 'mapbox://streets', Light: 'mapbox://light', Dark: 'mapbox://dark' },
     },
   };
 });
