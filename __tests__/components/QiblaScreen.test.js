@@ -524,6 +524,74 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByTestId('qibla-mapbox-view')).toBeTruthy();
   });
 
+  it('does not confirm alignment or vibrate when heading is within 3° but accuracy is low, then confirms once calibrated', async () => {
+    const { getByTestId, queryByText } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(headingCallback).not.toBeNull();
+    });
+
+    // Heading 119° with Low Accuracy (accuracy: 1) must NOT confirm alignment
+    await act(async () => {
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 1 });
+    });
+
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Calibrate compass to confirm');
+    expect(queryByText('You are facing Makkah ✓')).toBeNull();
+    expect(StyleSheet.flatten(getByTestId('qibla-cue-pill').props.style).backgroundColor).toBe('#D97706');
+    expect(getByTestId('qibla-accuracy-card-title').props.children).toBe('Low Accuracy');
+    expect(vibrateSpy).not.toHaveBeenCalled();
+
+    // Map mode also stays Amber and retains Your heading marker while low-accuracy
+    fireEvent.press(getByTestId('qibla-mode-map'));
+    expect(getByTestId('qibla-facing-line').props.style.lineColor).toBe('#D97706');
+    expect(getByTestId('qibla-facing-marker')).toBeTruthy();
+
+    // Once compass calibrates to High Accuracy at 119°, alignment confirms and vibrates once
+    fireEvent.press(getByTestId('qibla-mode-compass'));
+    await act(async () => {
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+    });
+
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
+    expect(StyleSheet.flatten(getByTestId('qibla-cue-pill').props.style).backgroundColor).toBe('#0E8953');
+    expect(vibrateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the Compass needle when heading is unavailable, resets on sensor loss, and restores on recovery', async () => {
+    const { getByTestId, queryByTestId } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(headingCallback).not.toBeNull();
+    });
+
+    // Before any heading arrives, needle is hidden to avoid pointing falsely straight ahead
+    expect(queryByTestId('qibla-compass-needle')).toBeNull();
+    expect(getByTestId('qibla-compass-rose')).toBeTruthy();
+
+    // Valid heading arrives -> needle appears
+    await act(async () => {
+      headingCallback({ trueHeading: 85, magHeading: 85, accuracy: 3 });
+    });
+    expect(getByTestId('qibla-compass-needle')).toBeTruthy();
+
+    // Sensor drops mid-session -> needle hides and banner shows manual fallback
+    await act(async () => {
+      headingCallback({ trueHeading: -1, magHeading: -1, accuracy: 0 });
+    });
+    expect(queryByTestId('qibla-compass-needle')).toBeNull();
+    expect(getByTestId('qibla-sensor-fallback')).toBeTruthy();
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Face 119° SE manually');
+
+    // Sensor recovers -> needle reappears and banner clears
+    await act(async () => {
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+    });
+    expect(queryByTestId('qibla-sensor-fallback')).toBeNull();
+    expect(getByTestId('qibla-compass-needle')).toBeTruthy();
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
+  });
+
   it('cleans up heading subscription on unmount', async () => {
     const { unmount } = renderQibla('light');
 

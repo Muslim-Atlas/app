@@ -335,14 +335,17 @@ export default function QiblaScreen({ navigation }) {
   const isAligned = alignmentStatus === 'aligned';
   const isHighAccuracy = !sensorUnavailable && accuracy !== null && accuracy > 1;
   const needsCalibration = !sensorUnavailable && accuracy !== null && accuracy <= 1;
+  const isConfirmedAligned = isAligned && !needsCalibration;
   const isWaitingAccuracy = !sensorUnavailable && accuracy === null;
   const displayLocationName = userLocationName?.trim() || 'Your Location';
 
-  // 3-state peripheral-vision alignment tone: off (Red) -> close (Amber, <=20°) -> aligned (Emerald)
+  // 3-state peripheral-vision alignment tone: off (Red) -> close (Amber, <=20° or uncalibrated) -> aligned (Emerald)
   let alignmentTone = 'neutral';
   if (heading !== null && !sensorUnavailable && alignmentStatus !== null && delta !== null) {
-    if (alignmentStatus === 'aligned') {
+    if (isConfirmedAligned) {
       alignmentTone = 'aligned';
+    } else if (isAligned && needsCalibration) {
+      alignmentTone = 'close';
     } else if (Math.abs(delta) <= CLOSE_ALIGNMENT_THRESHOLD_DEG) {
       alignmentTone = 'close';
     } else {
@@ -441,25 +444,29 @@ export default function QiblaScreen({ navigation }) {
     };
   }, [navigation]);
 
-  // Trigger a single debounced haptic pulse on unaligned -> aligned transition while focused.
+  // Trigger a single debounced haptic pulse on unaligned -> confirmed aligned transition while focused.
   useEffect(() => {
     if (!isScreenFocused) {
       wasAlignedRef.current = false;
       return;
     }
-    if (isAligned && !wasAlignedRef.current) {
+    if (isConfirmedAligned && !wasAlignedRef.current) {
       const now = Date.now();
       if (now - lastAlignmentHapticAtRef.current >= ALIGNMENT_HAPTIC_COOLDOWN_MS) {
         triggerAlignmentHaptic();
         lastAlignmentHapticAtRef.current = now;
       }
     }
-    wasAlignedRef.current = isAligned;
-  }, [isAligned, isScreenFocused]);
+    wasAlignedRef.current = isConfirmedAligned;
+  }, [isConfirmedAligned, isScreenFocused]);
 
-  // Smooth shortest-path rotation for the compass rose (-heading).
+  // Smooth shortest-path rotation for the compass rose (-heading); resets North-up when heading is unavailable.
   useEffect(() => {
-    if (heading == null) return;
+    if (sensorUnavailable || heading == null) {
+      dialRotation.setValue(0);
+      lastDialRotationRef.current = 0;
+      return;
+    }
     const target = -heading;
     const currentNorm = ((lastDialRotationRef.current % 360) + 360) % 360;
     const targetNorm = ((target % 360) + 360) % 360;
@@ -472,11 +479,15 @@ export default function QiblaScreen({ navigation }) {
       duration: 180,
       useNativeDriver: true,
     }).start();
-  }, [heading, dialRotation]);
+  }, [sensorUnavailable, heading, dialRotation]);
 
   // Smooth shortest-path rotation for the Qibla needle (delta = qiblaBearing - heading).
   useEffect(() => {
-    if (delta == null) return;
+    if (sensorUnavailable || delta == null) {
+      needleRotation.setValue(0);
+      lastNeedleRotationRef.current = 0;
+      return;
+    }
     const currentNorm = ((lastNeedleRotationRef.current % 360) + 360) % 360;
     const targetNorm = ((delta % 360) + 360) % 360;
     const step = ((targetNorm - currentNorm + 540) % 360) - 180;
@@ -488,7 +499,7 @@ export default function QiblaScreen({ navigation }) {
       duration: 180,
       useNativeDriver: true,
     }).start();
-  }, [delta, needleRotation]);
+  }, [sensorUnavailable, delta, needleRotation]);
 
   const animatedDialStyle = {
     transform: [
@@ -606,8 +617,10 @@ export default function QiblaScreen({ navigation }) {
       : 'Compass unavailable';
   } else if (!hasLocation) {
     cueText = 'Waiting for your location…';
-  } else if (alignmentTone === 'aligned') {
+  } else if (isConfirmedAligned) {
     cueText = 'You are facing Makkah ✓';
+  } else if (isAligned && needsCalibration) {
+    cueText = 'Calibrate compass to confirm';
   } else if (alignmentTone === 'close') {
     cueText = alignmentStatus === 'right'
       ? 'Almost there — turn right →'
@@ -763,7 +776,7 @@ export default function QiblaScreen({ navigation }) {
                   id="qibla-facing-beam-fill"
                   style={{
                     fillColor: tonePalette.facingLineColor,
-                    fillOpacity: isAligned ? 0.22 : 0.14,
+                    fillOpacity: isConfirmedAligned ? 0.22 : 0.14,
                   }}
                 />
               </Mapbox.ShapeSource>
@@ -821,8 +834,8 @@ export default function QiblaScreen({ navigation }) {
               </Mapbox.ShapeSource>
             )}
 
-            {/* Self-explanatory directional pill along live heading line when unaligned */}
-            {!isAligned && facingMarkerCoordinate && Mapbox.MarkerView && (
+            {/* Self-explanatory directional pill along live heading line when not confirmed aligned */}
+            {!isConfirmedAligned && facingMarkerCoordinate && Mapbox.MarkerView && (
               <Mapbox.MarkerView coordinate={facingMarkerCoordinate}>
                 <View
                   testID="qibla-facing-marker"
@@ -1074,8 +1087,8 @@ export default function QiblaScreen({ navigation }) {
                 ]}
               />
 
-              {/* Rotating Compass Rose (-heading) */}
-              <Animated.View style={[styles.rotatingRose, animatedDialStyle]}>
+              {/* Rotating Compass Rose (-heading; North-up when heading unavailable) */}
+              <Animated.View testID="qibla-compass-rose" style={[styles.rotatingRose, animatedDialStyle]}>
                 {TICK_ANGLES.map((angle) => {
                   const isMajor = angle % 90 === 0;
                   return (
@@ -1129,29 +1142,31 @@ export default function QiblaScreen({ navigation }) {
                 )}
               </Animated.View>
 
-              {/* Dual-Tone Qibla Needle (rotates by delta = qiblaBearing - heading) */}
-              <Animated.View
-                testID="qibla-compass-needle"
-                style={[styles.needleWrap, animatedNeedleStyle]}
-              >
-                <View
-                  testID="qibla-needle-tip"
-                  style={[
-                    styles.needleTip,
-                    {
-                      borderBottomColor: tonePalette.needleColor,
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.needleTail,
-                    {
-                      borderTopColor: isDark ? '#566158' : '#889489',
-                    },
-                  ]}
-                />
-              </Animated.View>
+              {/* Dual-Tone Qibla Needle (hidden until live heading is available) */}
+              {!sensorUnavailable && heading != null && (
+                <Animated.View
+                  testID="qibla-compass-needle"
+                  style={[styles.needleWrap, animatedNeedleStyle]}
+                >
+                  <View
+                    testID="qibla-needle-tip"
+                    style={[
+                      styles.needleTip,
+                      {
+                        borderBottomColor: tonePalette.needleColor,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.needleTail,
+                      {
+                        borderTopColor: isDark ? '#566158' : '#889489',
+                      },
+                    ]}
+                  />
+                </Animated.View>
+              )}
 
               {/* Central Gold Pivot Pin */}
               <LinearGradient
@@ -1357,13 +1372,15 @@ export default function QiblaScreen({ navigation }) {
             >
               <Ionicons
                 name={
-                  isAligned
+                  isConfirmedAligned
                     ? 'checkmark-circle'
-                    : alignmentStatus === 'left'
-                      ? 'return-up-back'
-                      : alignmentStatus === 'right'
-                        ? 'return-up-forward'
-                        : 'compass-outline'
+                    : isAligned && needsCalibration
+                      ? 'alert-circle-outline'
+                      : alignmentStatus === 'left'
+                        ? 'return-up-back'
+                        : alignmentStatus === 'right'
+                          ? 'return-up-forward'
+                          : 'compass-outline'
                 }
                 size={17}
                 color={tonePalette.cueIconColor}
