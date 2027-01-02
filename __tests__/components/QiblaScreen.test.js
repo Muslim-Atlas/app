@@ -494,6 +494,36 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     }
   });
 
+  it('clears stale facing line, marker, and aligned styling when heading sensor drops mid-session', async () => {
+    const { getByTestId, queryByTestId } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(headingCallback).not.toBeNull();
+    });
+
+    // Establish a valid heading on Map first
+    fireEvent.press(getByTestId('qibla-mode-map'));
+    await act(async () => {
+      headingCallback({ trueHeading: 70, magHeading: 70, accuracy: 3 });
+    });
+    expect(getByTestId('qibla-facing-line')).toBeTruthy();
+    expect(getByTestId('qibla-facing-marker')).toBeTruthy();
+
+    // Sensor suddenly drops (both trueHeading and magHeading = -1)
+    await act(async () => {
+      headingCallback({ trueHeading: -1, magHeading: -1, accuracy: 0 });
+    });
+
+    expect(getByTestId('qibla-sensor-fallback')).toBeTruthy();
+    expect(queryByTestId('qibla-facing-line')).toBeNull();
+    expect(queryByTestId('qibla-facing-marker')).toBeNull();
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Face 119° SE manually');
+    expect(getByTestId('qibla-accuracy-card-title').props.children).toBe('Compass Unavailable');
+    // Manual bearing and Mapbox route stay available
+    expect(getByTestId('qibla-bearing-value').props.children).toBe('119° SE');
+    expect(getByTestId('qibla-mapbox-view')).toBeTruthy();
+  });
+
   it('cleans up heading subscription on unmount', async () => {
     const { unmount } = renderQibla('light');
 

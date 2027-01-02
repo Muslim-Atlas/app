@@ -323,14 +323,14 @@ export default function QiblaScreen({ navigation }) {
   const formattedDistance = formatDistanceKm(distanceToKaabaKm);
 
   const delta = useMemo(() => {
-    if (qiblaBearing == null || heading == null) return null;
+    if (sensorUnavailable || qiblaBearing == null || heading == null) return null;
     return getShortestAngleDelta(heading, qiblaBearing);
-  }, [heading, qiblaBearing]);
+  }, [sensorUnavailable, heading, qiblaBearing]);
 
   const alignmentStatus = useMemo(() => {
-    if (qiblaBearing == null || heading == null) return null;
+    if (sensorUnavailable || qiblaBearing == null || heading == null) return null;
     return getAlignmentStatus(heading, qiblaBearing);
-  }, [heading, qiblaBearing]);
+  }, [sensorUnavailable, heading, qiblaBearing]);
 
   const isAligned = alignmentStatus === 'aligned';
   const isHighAccuracy = !sensorUnavailable && accuracy !== null && accuracy > 1;
@@ -366,6 +366,9 @@ export default function QiblaScreen({ navigation }) {
           const rawHeading = getHeadingDegrees(headingData);
           if (rawHeading == null) {
             setSensorUnavailable(true);
+            lastHeadingRef.current = null;
+            setHeading(null);
+            setAccuracy(null);
             return;
           }
           setSensorUnavailable(false);
@@ -533,7 +536,7 @@ export default function QiblaScreen({ navigation }) {
   }, [hasLocation, latitude, longitude]);
 
   const facingLineGeoJson = useMemo(() => {
-    if (!hasLocation || heading == null) return null;
+    if (sensorUnavailable || !hasLocation || heading == null) return null;
     try {
       const lineDistance = distanceToKaabaKm
         ? Math.min(distanceToKaabaKm, 4800)
@@ -550,7 +553,7 @@ export default function QiblaScreen({ navigation }) {
     } catch {
       return null;
     }
-  }, [hasLocation, latitude, longitude, heading, distanceToKaabaKm]);
+  }, [sensorUnavailable, hasLocation, latitude, longitude, heading, distanceToKaabaKm]);
 
   const facingMarkerCoordinate = useMemo(() => {
     const coords = facingLineGeoJson?.geometry?.coordinates;
@@ -560,7 +563,7 @@ export default function QiblaScreen({ navigation }) {
   }, [facingLineGeoJson]);
 
   const facingBeamGeoJson = useMemo(() => {
-    if (!hasLocation || heading == null) return null;
+    if (sensorUnavailable || !hasLocation || heading == null) return null;
     try {
       const beamDistance = distanceToKaabaKm
         ? Math.min(2400, Math.max(250, distanceToKaabaKm * 0.45))
@@ -569,7 +572,7 @@ export default function QiblaScreen({ navigation }) {
     } catch {
       return null;
     }
-  }, [hasLocation, latitude, longitude, heading, distanceToKaabaKm]);
+  }, [sensorUnavailable, hasLocation, latitude, longitude, heading, distanceToKaabaKm]);
 
   const mapCameraBounds = useMemo(() => {
     const coords = geodesicGeoJson?.geometry?.coordinates;
