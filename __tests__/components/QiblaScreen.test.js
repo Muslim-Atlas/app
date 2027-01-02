@@ -182,12 +182,10 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByTestId('qibla-facing-line').props.style.lineColor).toBe('#D97706');
     expect(StyleSheet.flatten(getByTestId('qibla-map-ambient-overlay').props.style).borderColor).toBe('rgba(217,119,6,0.62)');
 
-    // 3. ALIGNED (<=3° away, heading converging to 119°): Emerald wash, emerald line, emerald cue badge, single haptic pulse
+    // 3. ALIGNED (<=3° away, single callback to 119°): Emerald wash, emerald line, emerald cue badge, single haptic pulse
     fireEvent.press(getByTestId('qibla-mode-compass'));
     await act(async () => {
-      for (let i = 0; i < 10; i += 1) {
-        headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
-      }
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
     });
 
     const alignedGradient = JSON.parse(getByTestId('qibla-compass-gradient').props.accessibilityValue.text);
@@ -311,11 +309,9 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(getByTestId('qibla-facing-line').props.style.lineColor).toBe('#F59E0B');
     expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Almost there — turn left ←');
 
-    // Aligned (heading converging to 119°)
+    // Aligned (single callback to 119°)
     await act(async () => {
-      for (let i = 0; i < 10; i += 1) {
-        headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
-      }
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
     });
     expect(getByTestId('qibla-facing-line').props.style.lineColor).toBe('#55BF83');
   });
@@ -432,6 +428,26 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     }
   });
 
+  it('reflects an intermediate 20° heading change immediately without requiring repeated callbacks', async () => {
+    const { getByTestId } = renderQibla('light');
+
+    await waitFor(() => {
+      expect(headingCallback).not.toBeNull();
+    });
+
+    // Initial reading 20° away from ~119° Qibla
+    await act(async () => {
+      headingCallback({ trueHeading: 99, magHeading: 99, accuracy: 3 });
+    });
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Almost there — turn right →');
+
+    // Single 20° turn to 119° and then phone stops moving (no further callbacks)
+    await act(async () => {
+      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+    });
+    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
+  });
+
   it('debounces alignment haptics when separate heading callbacks repeatedly oscillate across the 3° boundary', async () => {
     let nowMs = 10000;
     const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => nowMs);
@@ -443,16 +459,13 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
         expect(headingCallback).not.toBeNull();
       });
 
-      // Alternate across the 3° alignment boundary around ~119° within cooldown window,
-      // confirming each block genuinely enters or exits the aligned state after EMA smoothing.
-      const alternatingReadings = [119, 100, 119, 100, 119, 100, 119];
+      // Alternate across the 3° alignment boundary around ~119° with single callbacks within cooldown window
+      const alternatingReadings = [119, 114, 119, 114, 119, 114, 119];
       for (const deg of alternatingReadings) {
         nowMs += 100;
-        for (let i = 0; i < 12; i += 1) {
-          await act(async () => {
-            headingCallback({ trueHeading: deg, magHeading: deg, accuracy: 3 });
-          });
-        }
+        await act(async () => {
+          headingCallback({ trueHeading: deg, magHeading: deg, accuracy: 3 });
+        });
         if (deg === 119) {
           expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
         } else {
@@ -464,19 +477,15 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
       expect(vibrateSpy).toHaveBeenCalledTimes(1);
 
       // Once cooldown elapses, leaving and re-entering alignment fires a fresh pulse
-      for (let i = 0; i < 12; i += 1) {
-        await act(async () => {
-          headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 3 });
-        });
-      }
+      await act(async () => {
+        headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 3 });
+      });
       expect(getByTestId('qibla-cue-pill-text').props.children).not.toBe('You are facing Makkah ✓');
 
       nowMs += 1600;
-      for (let i = 0; i < 12; i += 1) {
-        await act(async () => {
-          headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
-        });
-      }
+      await act(async () => {
+        headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+      });
       expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
 
       expect(vibrateSpy).toHaveBeenCalledTimes(2);

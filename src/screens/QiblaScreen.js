@@ -45,7 +45,6 @@ const DIAL_SIZE = 220;
 const DIAL_OUTER_SIZE = DIAL_SIZE + 36;
 const DIAL_CENTER = DIAL_SIZE / 2;
 const TICK_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
-const HEADING_EMA_ALPHA = 0.22;
 const HEADING_NOISE_THRESHOLD_DEG = 0.7;
 const CLOSE_ALIGNMENT_THRESHOLD_DEG = 20;
 const ALIGNMENT_HAPTIC_COOLDOWN_MS = 1500;
@@ -289,7 +288,7 @@ export default function QiblaScreen({ navigation }) {
     typeof navigation?.isFocused === 'function' ? navigation.isFocused() : true
   ));
 
-  const smoothedHeadingRef = useRef(null);
+  const lastHeadingRef = useRef(null);
   const dialRotation = useRef(new Animated.Value(0)).current;
   const lastDialRotationRef = useRef(0);
   const needleRotation = useRef(new Animated.Value(0)).current;
@@ -371,21 +370,21 @@ export default function QiblaScreen({ navigation }) {
           }
           setSensorUnavailable(false);
 
-          // Circular EMA smoother to eliminate hand-held magnetometer jitter.
-          let nextSmoothed = rawHeading;
-          if (smoothedHeadingRef.current != null) {
-            const diff = getShortestAngleDelta(smoothedHeadingRef.current, rawHeading);
+          // Ignore sub-degree sensor micro-jitter while preserving exact real-time
+          // heading so alignment never lags behind when the phone stops moving.
+          // Visual rotation stays smooth via Animated.timing on dialRotation / needleRotation.
+          const normalizedRaw = ((rawHeading % 360) + 360) % 360;
+          if (lastHeadingRef.current != null) {
+            const diff = getShortestAngleDelta(lastHeadingRef.current, normalizedRaw);
             if (Math.abs(diff) < HEADING_NOISE_THRESHOLD_DEG) {
-              nextSmoothed = smoothedHeadingRef.current;
-            } else if (Math.abs(diff) >= 25) {
-              // Fast catch-up on large deliberate turns.
-              nextSmoothed = rawHeading;
-            } else {
-              nextSmoothed = ((smoothedHeadingRef.current + diff * HEADING_EMA_ALPHA) % 360 + 360) % 360;
+              if (typeof headingData?.accuracy === 'number') {
+                setAccuracy(headingData.accuracy);
+              }
+              return;
             }
           }
-          smoothedHeadingRef.current = nextSmoothed;
-          setHeading(nextSmoothed);
+          lastHeadingRef.current = normalizedRaw;
+          setHeading(normalizedRaw);
 
           if (typeof headingData?.accuracy === 'number') {
             setAccuracy(headingData.accuracy);
