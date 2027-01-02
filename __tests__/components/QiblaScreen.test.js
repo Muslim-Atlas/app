@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Vibration } from 'react-native';
+import { Dimensions, StyleSheet, Vibration } from 'react-native';
 import { render, waitFor, act, fireEvent, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -406,6 +406,30 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     fireEvent.press(getByTestId('qibla-calibration-done-btn'));
     expect(queryByTestId('qibla-calibration-modal')).toBeNull();
     expect(getByTestId('qibla-map-container')).toBeTruthy();
+  });
+
+  it('scales the compass dial and uses a scrollable layout on short screens while keeping Map mode non-scrollable', async () => {
+    const dimSpy = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 1 });
+
+    try {
+      const { getByTestId, queryByTestId } = renderQibla('light');
+
+      await waitFor(() => {
+        expect(getByTestId('qibla-compass-scroll')).toBeTruthy();
+      });
+
+      const stageStyle = StyleSheet.flatten(getByTestId('qibla-compass-stage').props.style);
+      expect(stageStyle.height).toBeLessThan(256);
+      expect(stageStyle.height).toBeGreaterThanOrEqual(180);
+
+      fireEvent.press(getByTestId('qibla-mode-map'));
+      expect(queryByTestId('qibla-compass-scroll')).toBeNull();
+      expect(getByTestId('qibla-map-container')).toBeTruthy();
+    } finally {
+      dimSpy.mockRestore();
+    }
   });
 
   it('cleans up heading subscription on unmount', async () => {

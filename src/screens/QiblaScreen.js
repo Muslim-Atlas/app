@@ -5,11 +5,13 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   Vibration,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -40,6 +42,7 @@ try {
 
 const CARDINAL_LABELS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const DIAL_SIZE = 220;
+const DIAL_OUTER_SIZE = DIAL_SIZE + 36;
 const DIAL_CENTER = DIAL_SIZE / 2;
 const TICK_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
 const HEADING_EMA_ALPHA = 0.22;
@@ -267,6 +270,14 @@ export default function QiblaScreen({ navigation }) {
   const { userLocation, userLocationName } = useContext(MosqueContext);
   const { theme } = useTheme();
   const isDark = theme.mode === 'dark';
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  const dialScale = useMemo(() => {
+    const widthFit = (windowWidth - 40) / DIAL_OUTER_SIZE;
+    const heightFit = (windowHeight - 440) / DIAL_OUTER_SIZE;
+    return Math.min(1, Math.max(0.72, Math.min(widthFit, heightFit)));
+  }, [windowWidth, windowHeight]);
+  const dialDisplaySize = Math.round(DIAL_OUTER_SIZE * dialScale);
 
   const [mode, setMode] = useState('compass');
   const [heading, setHeading] = useState(null);
@@ -993,7 +1004,13 @@ export default function QiblaScreen({ navigation }) {
     const kaabaAngle = qiblaBearing != null ? qiblaBearing : 0;
 
     return (
-      <View style={styles.compassStage}>
+      <View
+        testID="qibla-compass-stage"
+        style={[
+          styles.compassStage,
+          { width: dialDisplaySize, height: dialDisplaySize },
+        ]}
+      >
         <View
           testID="qibla-compass-halo"
           style={[
@@ -1001,6 +1018,7 @@ export default function QiblaScreen({ navigation }) {
             {
               borderColor: tonePalette.haloBorder,
               backgroundColor: tonePalette.haloBg,
+              transform: dialScale < 1 ? [{ scale: dialScale }] : undefined,
             },
           ]}
         >
@@ -1146,15 +1164,10 @@ export default function QiblaScreen({ navigation }) {
     );
   };
 
-  return (
-    <View style={styles.root}>
-      {/* Background / Full-Bleed Surface (Compass 3-State Gradient OR Mapbox Street/Dark Map) */}
-      {mode === 'map' ? renderMapBackground() : renderCompassBackground()}
-
-      {/* Shared Unified Peer Chrome: Identical Header + Mode Bar + Unified Bottom Card */}
-      <SafeAreaView style={styles.sharedOverlay} edges={['top']} pointerEvents="box-none">
-        {/* TOP CHROME (Clean Header + Mode Switcher only — no top direction pill clutter) */}
-        <View style={styles.topChrome} pointerEvents="box-none">
+  const sharedChromeContent = (
+    <>
+      {/* TOP CHROME (Clean Header + Mode Switcher only — no top direction pill clutter) */}
+      <View style={styles.topChrome} pointerEvents="box-none">
           <View style={styles.headerRow}>
             {navigation?.canGoBack?.() && (
               <TouchableOpacity
@@ -1303,7 +1316,14 @@ export default function QiblaScreen({ navigation }) {
         </View>
 
         {/* CENTER INSTRUMENT (Compass dial in Compass mode; pass-through interactive Map in Map mode) */}
-        <View style={styles.centerStage} pointerEvents="box-none">
+        <View
+          testID="qibla-center-stage"
+          style={[
+            styles.centerStage,
+            mode === 'compass' && { minHeight: dialDisplaySize + 16, paddingVertical: 8 },
+          ]}
+          pointerEvents="box-none"
+        >
           {mode === 'compass' ? renderCompassDial() : null}
         </View>
 
@@ -1432,6 +1452,29 @@ export default function QiblaScreen({ navigation }) {
             </View>
           </View>
         </View>
+    </>
+  );
+
+  return (
+    <View style={styles.root}>
+      {/* Background / Full-Bleed Surface (Compass 3-State Gradient OR Mapbox Street/Dark Map) */}
+      {mode === 'map' ? renderMapBackground() : renderCompassBackground()}
+
+      {/* Shared Unified Peer Chrome: Scrollable on short screens in Compass mode, interactive pass-through in Map mode */}
+      <SafeAreaView style={styles.sharedOverlay} edges={['top']} pointerEvents="box-none">
+        {mode === 'compass' ? (
+          <ScrollView
+            testID="qibla-compass-scroll"
+            style={styles.compassScroll}
+            contentContainerStyle={styles.compassScrollContent}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+            {sharedChromeContent}
+          </ScrollView>
+        ) : (
+          sharedChromeContent
+        )}
       </SafeAreaView>
 
       {/* Calibration Modal */}
@@ -1618,6 +1661,13 @@ const styles = StyleSheet.create({
   },
   sharedOverlay: {
     flex: 1,
+    justifyContent: 'space-between',
+  },
+  compassScroll: {
+    flex: 1,
+  },
+  compassScrollContent: {
+    flexGrow: 1,
     justifyContent: 'space-between',
   },
   topChrome: {
