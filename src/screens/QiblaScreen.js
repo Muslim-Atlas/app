@@ -48,6 +48,7 @@ const TICK_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
 const HEADING_EMA_ALPHA = 0.22;
 const HEADING_NOISE_THRESHOLD_DEG = 0.7;
 const CLOSE_ALIGNMENT_THRESHOLD_DEG = 20;
+const ALIGNMENT_HAPTIC_COOLDOWN_MS = 1500;
 
 function getCardinalDirection(degrees) {
   const normalized = ((degrees % 360) + 360) % 360;
@@ -294,6 +295,7 @@ export default function QiblaScreen({ navigation }) {
   const needleRotation = useRef(new Animated.Value(0)).current;
   const lastNeedleRotationRef = useRef(0);
   const wasAlignedRef = useRef(false);
+  const lastAlignmentHapticAtRef = useRef(0);
 
   const latitude = userLocation?.coords?.latitude;
   const longitude = userLocation?.coords?.longitude;
@@ -437,14 +439,18 @@ export default function QiblaScreen({ navigation }) {
     };
   }, [navigation]);
 
-  // Trigger a single crisp haptic pulse on unaligned -> aligned transition while focused.
+  // Trigger a single debounced haptic pulse on unaligned -> aligned transition while focused.
   useEffect(() => {
     if (!isScreenFocused) {
       wasAlignedRef.current = false;
       return;
     }
     if (isAligned && !wasAlignedRef.current) {
-      triggerAlignmentHaptic();
+      const now = Date.now();
+      if (now - lastAlignmentHapticAtRef.current >= ALIGNMENT_HAPTIC_COOLDOWN_MS) {
+        triggerAlignmentHaptic();
+        lastAlignmentHapticAtRef.current = now;
+      }
     }
     wasAlignedRef.current = isAligned;
   }, [isAligned, isScreenFocused]);

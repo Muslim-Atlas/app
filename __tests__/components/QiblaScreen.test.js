@@ -432,6 +432,49 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     }
   });
 
+  it('debounces alignment haptics when separate heading callbacks repeatedly oscillate across the 3° boundary', async () => {
+    let nowMs = 10000;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => nowMs);
+
+    try {
+      renderQibla('light');
+
+      await waitFor(() => {
+        expect(headingCallback).not.toBeNull();
+      });
+
+      // Alternate across the 3° alignment boundary around ~119° within cooldown window
+      const alternatingReadings = [119, 100, 119, 100, 119, 100, 119, 100, 119];
+      for (const deg of alternatingReadings) {
+        nowMs += 100;
+        for (let i = 0; i < 6; i += 1) {
+          await act(async () => {
+            headingCallback({ trueHeading: deg, magHeading: deg, accuracy: 3 });
+          });
+        }
+      }
+
+      expect(vibrateSpy).toHaveBeenCalledTimes(1);
+
+      // Once cooldown elapses, leaving and re-entering alignment fires a fresh pulse
+      for (let i = 0; i < 6; i += 1) {
+        await act(async () => {
+          headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 3 });
+        });
+      }
+      nowMs += 1600;
+      for (let i = 0; i < 6; i += 1) {
+        await act(async () => {
+          headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+        });
+      }
+
+      expect(vibrateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('cleans up heading subscription on unmount', async () => {
     const { unmount } = renderQibla('light');
 
