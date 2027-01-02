@@ -170,6 +170,77 @@ function destinationPoint(lat, lng, bearingDeg, distanceKm) {
   return [normalizedLng, phi2 * RAD_TO_DEG];
 }
 
+const POLAR_SAFE_LATITUDE = 85;
+
+/**
+ * Caps facing ray distance so a ray starting inside (-85°, 85°) never crosses
+ * the geographic poles (which would cause a 180° longitude discontinuity and
+ * fall outside Web Mercator map bounds).
+ */
+function capDistanceBeforePole(lat, lng, headingDeg, maxDistanceKm) {
+  if (Math.abs(lat) >= POLAR_SAFE_LATITUDE) {
+    return maxDistanceKm;
+  }
+
+  // Sample along the ray to detect whether it ever enters |lat| > 85° or crosses a pole.
+  const probeSteps = 24;
+  let firstExceedStep = -1;
+  for (let i = 1; i <= probeSteps; i += 1) {
+    const d = (maxDistanceKm * i) / probeSteps;
+    const [, probeLat] = destinationPoint(lat, lng, headingDeg, d);
+    if (Math.abs(probeLat) > POLAR_SAFE_LATITUDE) {
+      firstExceedStep = i;
+      break;
+    }
+  }
+
+  // Also check exact polar crossing between sample steps by checking minimum distance to either pole.
+  if (firstExceedStep === -1) {
+    const latRad = lat * DEG_TO_RAD;
+    const headingRad = normalizeDegrees(headingDeg) * DEG_TO_RAD;
+    const maxReachableLat = Math.acos(Math.min(1, Math.abs(Math.cos(latRad) * Math.sin(headingRad)))) * RAD_TO_DEG;
+    if (maxReachableLat <= POLAR_SAFE_LATITUDE) {
+      return maxDistanceKm;
+    }
+    const distToClosestApproach = Math.atan2(
+      Math.cos(headingRad) * Math.cos(latRad),
+      Math.sin(latRad),
+    );
+    // If closest approach to pole is behind us or beyond maxDistanceKm, check endpoint only.
+    const angularMax = maxDistanceKm / EARTH_RADIUS_KM;
+    const poleDistRad = distToClosestApproach >= 0 ? distToClosestApproach : distToClosestApproach + Math.PI;
+    if (poleDistRad > angularMax) {
+      return maxDistanceKm;
+    }
+    // Binary search up to the closest pole approach distance.
+    let lo = 0;
+    let hi = Math.min(maxDistanceKm, poleDistRad * EARTH_RADIUS_KM);
+    for (let iter = 0; iter < 14; iter += 1) {
+      const mid = (lo + hi) / 2;
+      const [, midLat] = destinationPoint(lat, lng, headingDeg, mid);
+      if (Math.abs(midLat) <= POLAR_SAFE_LATITUDE) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return Math.max(1, lo);
+  }
+
+  let lo = (maxDistanceKm * (firstExceedStep - 1)) / probeSteps;
+  let hi = (maxDistanceKm * firstExceedStep) / probeSteps;
+  for (let iter = 0; iter < 14; iter += 1) {
+    const mid = (lo + hi) / 2;
+    const [, midLat] = destinationPoint(lat, lng, headingDeg, mid);
+    if (Math.abs(midLat) <= POLAR_SAFE_LATITUDE) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return Math.max(1, lo);
+}
+
 /**
  * Computes continuous (date-line unwrapped) GeoJSON [lng, lat] coordinates
  * extending from (lat, lng) along headingDeg out to distanceKm.
@@ -180,7 +251,8 @@ export function computeFacingLinePath(lat, lng, headingDeg, distanceKm = 1800, s
     throw new RangeError('Heading must be a finite number.');
   }
 
-  const safeDistance = Math.max(1, Number.isFinite(distanceKm) ? distanceKm : 1800);
+  const requestedDistance = Math.max(1, Number.isFinite(distanceKm) ? distanceKm : 1800);
+  const safeDistance = capDistanceBeforePole(lat, lng, headingDeg, requestedDistance);
   const safeSegments = Math.max(1, Math.floor(Number.isFinite(segments) ? segments : 24));
 
   const coords = [[lng, lat]];
