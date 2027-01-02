@@ -437,37 +437,47 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => nowMs);
 
     try {
-      renderQibla('light');
+      const { getByTestId } = renderQibla('light');
 
       await waitFor(() => {
         expect(headingCallback).not.toBeNull();
       });
 
-      // Alternate across the 3° alignment boundary around ~119° within cooldown window
-      const alternatingReadings = [119, 100, 119, 100, 119, 100, 119, 100, 119];
+      // Alternate across the 3° alignment boundary around ~119° within cooldown window,
+      // confirming each block genuinely enters or exits the aligned state after EMA smoothing.
+      const alternatingReadings = [119, 100, 119, 100, 119, 100, 119];
       for (const deg of alternatingReadings) {
         nowMs += 100;
-        for (let i = 0; i < 6; i += 1) {
+        for (let i = 0; i < 12; i += 1) {
           await act(async () => {
             headingCallback({ trueHeading: deg, magHeading: deg, accuracy: 3 });
           });
         }
+        if (deg === 119) {
+          expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
+        } else {
+          expect(getByTestId('qibla-cue-pill-text').props.children).not.toBe('You are facing Makkah ✓');
+        }
       }
 
+      // Despite 4 genuine unaligned -> aligned entries within 700ms, cooldown limits to 1 pulse
       expect(vibrateSpy).toHaveBeenCalledTimes(1);
 
       // Once cooldown elapses, leaving and re-entering alignment fires a fresh pulse
-      for (let i = 0; i < 6; i += 1) {
+      for (let i = 0; i < 12; i += 1) {
         await act(async () => {
           headingCallback({ trueHeading: 90, magHeading: 90, accuracy: 3 });
         });
       }
+      expect(getByTestId('qibla-cue-pill-text').props.children).not.toBe('You are facing Makkah ✓');
+
       nowMs += 1600;
-      for (let i = 0; i < 6; i += 1) {
+      for (let i = 0; i < 12; i += 1) {
         await act(async () => {
           headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
         });
       }
+      expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
 
       expect(vibrateSpy).toHaveBeenCalledTimes(2);
     } finally {
