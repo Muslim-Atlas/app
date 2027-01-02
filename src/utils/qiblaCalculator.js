@@ -284,15 +284,25 @@ export function computeFacingBeamPolygon(
     throw new RangeError('Heading must be a finite number.');
   }
 
-  const safeDistance = Math.max(1, Number.isFinite(distanceKm) ? distanceKm : 1800);
+  const requestedDistance = Math.max(1, Number.isFinite(distanceKm) ? distanceKm : 1800);
   const safeHalfAngle = Math.min(89, Math.max(1, Number.isFinite(halfAngleDeg) ? halfAngleDeg : 12));
   const arcSteps = 8;
 
-  const ring = [[lng, lat]];
+  const arcAngles = [];
+  let safeDistance = requestedDistance;
   for (let i = 0; i <= arcSteps; i += 1) {
     const angle = headingDeg - safeHalfAngle + (2 * safeHalfAngle * i) / arcSteps;
-    const [destLng, destLat] = destinationPoint(lat, lng, angle, safeDistance);
-    ring.push([unwrapLongitude(destLng, lng), destLat]);
+    arcAngles.push(angle);
+    safeDistance = Math.min(safeDistance, capDistanceBeforePole(lat, lng, angle, safeDistance));
+  }
+
+  const ring = [[lng, lat]];
+  let prevLng = lng;
+  for (let i = 0; i < arcAngles.length; i += 1) {
+    const [destLng, destLat] = destinationPoint(lat, lng, arcAngles[i], safeDistance);
+    const unwrappedLng = unwrapLongitude(destLng, prevLng);
+    prevLng = unwrappedLng;
+    ring.push([unwrappedLng, destLat]);
   }
   ring.push([lng, lat]);
 

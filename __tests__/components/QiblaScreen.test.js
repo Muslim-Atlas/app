@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dimensions, StyleSheet, Vibration } from 'react-native';
+import { Animated, Dimensions, StyleSheet, Vibration } from 'react-native';
 import { render, waitFor, act, fireEvent, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -558,38 +558,60 @@ describe('QiblaScreen (MA-3 & MA-36)', () => {
     expect(vibrateSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the Compass needle when heading is unavailable, resets on sensor loss, and restores on recovery', async () => {
-    const { getByTestId, queryByTestId } = renderQibla('light');
+  it('hides the Compass needle when heading is unavailable, resets rose North-up on sensor loss, and restores on recovery', async () => {
+    const timingSpy = jest.spyOn(Animated, 'timing').mockImplementation((value, config) => ({
+      start: (cb) => {
+        value.setValue(config.toValue);
+        cb?.({ finished: true });
+      },
+      stop: jest.fn(),
+      reset: jest.fn(),
+    }));
 
-    await waitFor(() => {
-      expect(headingCallback).not.toBeNull();
-    });
+    const getRoseRotate = (getByTestId) => {
+      const flat = StyleSheet.flatten(getByTestId('qibla-compass-rose').props.style);
+      const rotateEntry = flat?.transform?.find((entry) => entry.rotate !== undefined);
+      return rotateEntry?.rotate;
+    };
 
-    // Before any heading arrives, needle is hidden to avoid pointing falsely straight ahead
-    expect(queryByTestId('qibla-compass-needle')).toBeNull();
-    expect(getByTestId('qibla-compass-rose')).toBeTruthy();
+    try {
+      const { getByTestId, queryByTestId } = renderQibla('light');
 
-    // Valid heading arrives -> needle appears
-    await act(async () => {
-      headingCallback({ trueHeading: 85, magHeading: 85, accuracy: 3 });
-    });
-    expect(getByTestId('qibla-compass-needle')).toBeTruthy();
+      await waitFor(() => {
+        expect(headingCallback).not.toBeNull();
+      });
 
-    // Sensor drops mid-session -> needle hides and banner shows manual fallback
-    await act(async () => {
-      headingCallback({ trueHeading: -1, magHeading: -1, accuracy: 0 });
-    });
-    expect(queryByTestId('qibla-compass-needle')).toBeNull();
-    expect(getByTestId('qibla-sensor-fallback')).toBeTruthy();
-    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Face 119° SE manually');
+      // Before any heading arrives, needle is hidden and rose is North-up (0deg)
+      expect(queryByTestId('qibla-compass-needle')).toBeNull();
+      expect(getRoseRotate(getByTestId)).toBe('0deg');
 
-    // Sensor recovers -> needle reappears and banner clears
-    await act(async () => {
-      headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
-    });
-    expect(queryByTestId('qibla-sensor-fallback')).toBeNull();
-    expect(getByTestId('qibla-compass-needle')).toBeTruthy();
-    expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
+      // Valid heading arrives -> needle appears and rose rotates by -85deg
+      await act(async () => {
+        headingCallback({ trueHeading: 85, magHeading: 85, accuracy: 3 });
+      });
+      expect(getByTestId('qibla-compass-needle')).toBeTruthy();
+      expect(getRoseRotate(getByTestId)).toBe('-85deg');
+
+      // Sensor drops mid-session -> needle hides, rose resets North-up (0deg), banner shows manual fallback
+      await act(async () => {
+        headingCallback({ trueHeading: -1, magHeading: -1, accuracy: 0 });
+      });
+      expect(queryByTestId('qibla-compass-needle')).toBeNull();
+      expect(getRoseRotate(getByTestId)).toBe('0deg');
+      expect(getByTestId('qibla-sensor-fallback')).toBeTruthy();
+      expect(getByTestId('qibla-cue-pill-text').props.children).toBe('Face 119° SE manually');
+
+      // Sensor recovers -> needle reappears, rose rotates to -119deg, banner clears
+      await act(async () => {
+        headingCallback({ trueHeading: 119, magHeading: 119, accuracy: 3 });
+      });
+      expect(queryByTestId('qibla-sensor-fallback')).toBeNull();
+      expect(getByTestId('qibla-compass-needle')).toBeTruthy();
+      expect(getRoseRotate(getByTestId)).toBe('-119deg');
+      expect(getByTestId('qibla-cue-pill-text').props.children).toBe('You are facing Makkah ✓');
+    } finally {
+      timingSpy.mockRestore();
+    }
   });
 
   it('cleans up heading subscription on unmount', async () => {

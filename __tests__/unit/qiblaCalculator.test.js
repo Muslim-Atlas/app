@@ -258,4 +258,27 @@ describe('Global 12-City Qibla QA Matrix', () => {
       });
     },
   );
+
+  it('caps high-latitude poleward facing beams before crossing the North or South Pole', () => {
+    const northBeam = computeFacingBeamPolygon(70, 10, 0, 2400, 12);
+    const northRing = northBeam.geometry.coordinates[0];
+    expect(northRing.length).toBeGreaterThanOrEqual(11);
+    for (let i = 0; i < northRing.length; i += 1) {
+      expect(northRing[i][1]).toBeLessThanOrEqual(85.1);
+      expect(northRing[i][1]).toBeGreaterThanOrEqual(-85.1);
+      if (i > 0) {
+        expect(Math.abs(northRing[i][0] - northRing[i - 1][0])).toBeLessThanOrEqual(45);
+      }
+    }
+
+    const southBeam = computeFacingBeamPolygon(-70, 10, 180, 2400, 12);
+    const southRing = southBeam.geometry.coordinates[0];
+    for (let i = 0; i < southRing.length; i += 1) {
+      expect(southRing[i][1]).toBeLessThanOrEqual(85.1);
+      expect(southRing[i][1]).toBeGreaterThanOrEqual(-85.1);
+      if (i > 0) {
+        expect(Math.abs(southRing[i][0] - southRing[i - 1][0])).toBeLessThanOrEqual(45);
+      }
+    }
+  });
 });
